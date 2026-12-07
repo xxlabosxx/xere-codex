@@ -17,21 +17,32 @@ import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 
 interface CommandPaletteProps {
   open: boolean;
+  initialQuery?: string;
   onClose: () => void;
 }
 
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+export function CommandPalette({
+  open,
+  initialQuery = "",
+  onClose,
+}: CommandPaletteProps) {
   const router = useRouter();
   const { pages, pins } = useWiki();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    if (open) setQuery("");
-  }, [open]);
+    if (open) setQuery(initialQuery);
+  }, [open, initialQuery]);
 
   const filteredPages = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return pages.slice(0, 8);
+    if (q.startsWith("#")) {
+      const tagNeedle = q.slice(1);
+      return pages
+        .filter((p) => p.tags.some((t) => t.toLowerCase().includes(tagNeedle)))
+        .slice(0, 12);
+    }
     return pages
       .filter((p) => {
         const haystack = [

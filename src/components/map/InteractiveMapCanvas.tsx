@@ -11,6 +11,7 @@ interface InteractiveMapCanvasProps {
   pins: MapPin[];
   selectedPinId: string | null;
   addingPinMode: boolean;
+  fitTrigger?: number;
   onSelectPin: (pin: MapPin) => void;
   onPickCoordinate: (x: number, y: number) => void;
 }
@@ -20,9 +21,11 @@ export function InteractiveMapCanvas({
   pins,
   selectedPinId,
   addingPinMode,
+  fitTrigger = 0,
   onSelectPin,
   onPickCoordinate,
 }: InteractiveMapCanvasProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<L.Map | null>(null);
   const overlayRef = useRef<L.ImageOverlay | null>(null);
@@ -37,7 +40,7 @@ export function InteractiveMapCanvas({
   const onSelectRef = useRef(onSelectPin);
   onSelectRef.current = onSelectPin;
 
-  // Initialize Leaflet map instance
+  // Initialize Leaflet map instance (containerRef mantém className estático para nunca apagar .leaflet-container)
   useEffect(() => {
     if (!containerRef.current || leafletMapRef.current) return;
 
@@ -48,7 +51,7 @@ export function InteractiveMapCanvas({
 
     const instance = L.map(containerRef.current, {
       crs: L.CRS.Simple,
-      minZoom: -2,
+      minZoom: -4,
       maxZoom: 3,
       zoomSnap: 0.25,
       attributionControl: false,
@@ -61,7 +64,6 @@ export function InteractiveMapCanvas({
 
     instance.on("click", (ev: L.LeafletMouseEvent) => {
       if (!addingModeRef.current) return;
-      // Leaflet CRS.Simple uses lat = y, lng = x
       const x = Math.max(0, Math.min(map.width, Math.round(ev.latlng.lng)));
       const y = Math.max(0, Math.min(map.height, Math.round(ev.latlng.lat)));
       onPickRef.current(x, y);
@@ -71,13 +73,20 @@ export function InteractiveMapCanvas({
     overlayRef.current = overlay;
     markersLayerRef.current = markersLayer;
 
+    const ro = new ResizeObserver(() => {
+      instance.invalidateSize();
+    });
+    if (wrapperRef.current) {
+      ro.observe(wrapperRef.current);
+    }
+
     return () => {
+      ro.disconnect();
       instance.remove();
       leafletMapRef.current = null;
       overlayRef.current = null;
       markersLayerRef.current = null;
     };
-    // Only recreate if map ID changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map.id]);
 
@@ -95,6 +104,17 @@ export function InteractiveMapCanvas({
     overlayRef.current = L.imageOverlay(map.image_url, bounds).addTo(instance);
     instance.fitBounds(bounds);
   }, [map.image_url, map.width, map.height]);
+
+  // Centralizar mapa quando fitTrigger incrementar
+  useEffect(() => {
+    const instance = leafletMapRef.current;
+    if (!instance || fitTrigger === 0) return;
+    const bounds: L.LatLngBoundsExpression = [
+      [0, 0],
+      [map.height, map.width],
+    ];
+    instance.fitBounds(bounds, { animate: true });
+  }, [fitTrigger, map.height, map.width]);
 
   // Sync markers whenever pins or selection change
   useEffect(() => {
@@ -145,7 +165,7 @@ export function InteractiveMapCanvas({
     if (!instance || !selectedPinId) return;
     const target = pins.find((p) => p.id === selectedPinId);
     if (target) {
-      instance.setView([target.y, target.x], Math.max(instance.getZoom(), 0.5), {
+      instance.setView([target.y, target.x], Math.max(instance.getZoom(), 0.25), {
         animate: true,
       });
     }
@@ -153,8 +173,12 @@ export function InteractiveMapCanvas({
 
   return (
     <div
-      ref={containerRef}
-      className={`h-full w-full ${addingPinMode ? "cursor-crosshair" : ""}`}
-    />
+      ref={wrapperRef}
+      className={`h-full w-full ${
+        addingPinMode ? "[&_.leaflet-container]:!cursor-crosshair" : ""
+      }`}
+    >
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
   );
 }

@@ -94,6 +94,20 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
       .slice(0, 7);
   }, [pages, wikiTrigger]);
 
+  const folderSuggestions = useMemo(() => {
+    const defaults = [
+      "/",
+      "/Reinos",
+      "/Personagens/NPCs",
+      "/Itens",
+      "/Facções",
+      "/Eventos",
+      "/Outros",
+    ];
+    const fromPages = pages.map((p) => p.folder_path).filter(Boolean);
+    return Array.from(new Set([...defaults, ...fromPages])).sort();
+  }, [pages]);
+
   const categoryMeta = PAGE_CATEGORIES[category];
 
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -306,6 +320,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
             Pasta (estilo Obsidian)
           </label>
           <input
+            list="existing-folders"
             value={folderPath}
             onChange={(e) => setFolderPath(e.target.value)}
             placeholder="/Reinos/Norte"
@@ -315,6 +330,11 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
               borderColor: "var(--border-subtle)",
             }}
           />
+          <datalist id="existing-folders">
+            {folderSuggestions.map((f) => (
+              <option key={f} value={f} />
+            ))}
+          </datalist>
         </div>
 
         <div className="md:col-span-2">

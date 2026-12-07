@@ -42,6 +42,17 @@ const CATEGORY_ALIASES: Record<string, PageCategory> = {
   note: "note",
   nota: "note",
   lore: "note",
+  other: "other",
+  outro: "other",
+  outros: "other",
+  magia: "other",
+  bestiario: "other",
+  "bestiário": "other",
+  religiao: "other",
+  "religião": "other",
+  raca: "other",
+  "raça": "other",
+  criatura: "other",
 };
 
 const KNOWN_FRONTMATTER_META = new Set([
@@ -81,6 +92,7 @@ function inferCategory(data: Record<string, unknown>, folderPath: string): PageC
   if (/(item|itens|artefato)/.test(lowerFolder)) return "item";
   if (/(fac|guild|organiz)/.test(lowerFolder)) return "faction";
   if (/(evento|sess|session|event)/.test(lowerFolder)) return "event";
+  if (/(outro|other|magia|besti|religi|raca|raç|criatura)/.test(lowerFolder)) return "other";
 
   return "note";
 }
@@ -179,6 +191,7 @@ export function parseObsidianMarkdown(
         "gm_name",
         "location",
         "participants",
+        "subtype",
         "status",
       ].includes(key)
     ) {

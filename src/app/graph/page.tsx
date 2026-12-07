@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ExternalLink, Network, Search } from "lucide-react";
+import { ExternalLink, Maximize2, Network, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { PageCategory } from "@/lib/data/types";
@@ -32,6 +32,9 @@ export default function GraphPage() {
   const [filterCat, setFilterCat] = useState<PageCategory | "all">("all");
   const [search, setSearch] = useState("");
   const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
+  const [fitTrigger, setFitTrigger] = useState(0);
+  const [zoomInTrigger, setZoomInTrigger] = useState(0);
+  const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
 
   const { graphNodes, graphLinks } = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -146,8 +149,45 @@ export default function GraphPage() {
         nodes={graphNodes}
         links={graphLinks}
         selectedNodeId={selectedNode?.id ?? null}
+        fitTrigger={fitTrigger}
+        zoomInTrigger={zoomInTrigger}
+        zoomOutTrigger={zoomOutTrigger}
         onSelectNode={(n) => setSelectedNode(n)}
       />
+
+      {/* Controles de Zoom / Centralizar */}
+      <div
+        className="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5 rounded-xl border p-1.5 shadow-xl backdrop-blur-md"
+        style={{
+          backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
+          borderColor: "var(--border-subtle)",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setZoomInTrigger((n) => n + 1)}
+          className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          title="Aproximar zoom"
+        >
+          <ZoomIn className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoomOutTrigger((n) => n + 1)}
+          className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          title="Afastar zoom"
+        >
+          <ZoomOut className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setFitTrigger((n) => n + 1)}
+          className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          title="Centralizar grafo"
+        >
+          <Maximize2 className="h-4 w-4" />
+        </button>
+      </div>
 
       {selectedPage && (
         <div

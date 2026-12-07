@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Check,
@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import type { UserRole } from "@/lib/data/types";
+import type { AuditEntityType, UserRole } from "@/lib/data/types";
 import {
   canApproveUsers,
   canAssignRoles,
@@ -53,6 +53,7 @@ function AdminContent() {
   const canSettings = canManageSettings(currentUser);
 
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [auditFilter, setAuditFilter] = useState<AuditEntityType | "all">("all");
   const [roleChoices, setRoleChoices] = useState<Record<string, UserRole>>({});
   const [copiedInvite, setCopiedInvite] = useState(false);
 
@@ -61,6 +62,56 @@ function AdminContent() {
   const [description, setDescription] = useState(settings.description);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    setWorldName(settings.world_name);
+    setDescription(settings.description);
+  }, [settings.world_name, settings.description]);
+
+  const filteredAuditLogs = useMemo(() => {
+    if (auditFilter === "all") return auditLogs;
+    return auditLogs.filter((l) => l.entity_type === auditFilter);
+  }, [auditFilter, auditLogs]);
+
+  const ACTION_LABELS: Record<string, string> = {
+    "page.created": "Página criada",
+    "page.updated": "Página editada",
+    "page.deleted": "Página excluída",
+    "page.restored": "Página restaurada",
+    "page.reverted": "Página revertida",
+    "page.spoiler_access_changed": "Acesso de spoiler alterado",
+    "map.uploaded": "Mapa enviado",
+    "map.updated": "Mapa atualizado",
+    "pin.created": "Pin criado no mapa",
+    "pin.updated": "Pin editado",
+    "pin.deleted": "Pin excluído",
+    "pin.restored": "Pin restaurado",
+    "user.approved": "Membro aprovado",
+    "user.role_changed": "Cargo alterado",
+    "user.revoked": "Acesso revogado",
+    "user.reactivated": "Acesso reativado",
+    "settings.updated": "Configurações atualizadas",
+    "settings.invite_rotated": "Link de convite regenerado",
+    "obsidian.imported": "Vault Obsidian importado",
+  };
+
+  const formatMetadata = (meta: Record<string, unknown>): string => {
+    const parts: string[] = [];
+    if (meta.title) parts.push(`"${String(meta.title)}"`);
+    if (meta.label) parts.push(`"${String(meta.label)}"`);
+    if (meta.name) parts.push(`"${String(meta.name)}"`);
+    if (meta.display_name) parts.push(String(meta.display_name));
+    if (meta.version) parts.push(`v${String(meta.version)}`);
+    if (meta.to_version) parts.push(`para v${String(meta.to_version)}`);
+    if (meta.role) parts.push(`cargo: ${String(meta.role)}`);
+    if (meta.new_role) parts.push(`novo cargo: ${String(meta.new_role)}`);
+    if (meta.created !== undefined) {
+      parts.push(
+        `${String(meta.created)} criadas, ${String(meta.updated ?? 0)} atualizadas, ${String(meta.skipped ?? 0)} puladas`
+      );
+    }
+    return parts.join(" • ") || "—";
+  };
 
   const profilesById = useMemo(
     () => new Map(profiles.map((p) => [p.id, p])),
@@ -405,52 +456,78 @@ function AdminContent() {
 
       {/* Aba Auditoria */}
       {activeTab === "audit" && (
-        <div
-          className="overflow-hidden rounded-2xl border"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--border-subtle)",
-          }}
-        >
-          <table className="w-full text-left text-xs">
-            <thead
-              className="border-b text-[11px] uppercase text-[var(--text-muted)]"
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-muted)]">
+              Exibindo {filteredAuditLogs.length} registros
+            </span>
+            <select
+              value={auditFilter}
+              onChange={(e) =>
+                setAuditFilter(e.target.value as AuditEntityType | "all")
+              }
+              className="rounded-lg border px-2.5 py-1.5 text-xs outline-none"
               style={{
-                backgroundColor: "var(--bg-elevated)",
+                backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",
               }}
             >
-              <tr>
-                <th className="px-4 py-2.5">Quando</th>
-                <th className="px-4 py-2.5">Responsável</th>
-                <th className="px-4 py-2.5">Ação</th>
-                <th className="px-4 py-2.5">Detalhes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-              {auditLogs.map((log) => {
-                const actor = log.actor_id ? profilesById.get(log.actor_id) : null;
-                return (
-                  <tr key={log.id}>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-muted)]">
-                      {formatDateTime(log.created_at)}
-                    </td>
-                    <td className="px-4 py-2.5 font-medium">
-                      {actor?.display_name ?? "Sistema"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-mono-code rounded bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-400">
-                        {log.action}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                      {JSON.stringify(log.metadata)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+              <option value="all">Todos os eventos</option>
+              <option value="page">Páginas</option>
+              <option value="map">Mapa</option>
+              <option value="pin">Pins</option>
+              <option value="user">Membros</option>
+              <option value="settings">Configurações</option>
+            </select>
+          </div>
+
+          <div
+            className="overflow-x-auto rounded-2xl border"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <table className="w-full text-left text-xs">
+              <thead
+                className="border-b text-[11px] uppercase text-[var(--text-muted)]"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <tr>
+                  <th className="px-4 py-2.5">Quando</th>
+                  <th className="px-4 py-2.5">Responsável</th>
+                  <th className="px-4 py-2.5">Ação</th>
+                  <th className="px-4 py-2.5">Detalhes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                {filteredAuditLogs.map((log) => {
+                  const actor = log.actor_id ? profilesById.get(log.actor_id) : null;
+                  return (
+                    <tr key={log.id}>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-muted)]">
+                        {formatDateTime(log.created_at)}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium">
+                        {actor?.display_name ?? "Sistema"}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-400">
+                          {ACTION_LABELS[log.action] ?? log.action}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-[var(--text-secondary)]">
+                        {formatMetadata(log.metadata)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

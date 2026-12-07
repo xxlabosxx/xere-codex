@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Sparkles,
   Upload,
+  X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
@@ -20,9 +21,14 @@ import { isStaff } from "@/lib/permissions";
 
 export default function HomePage() {
   const { settings, currentUser, pages, pins, maps, links } = useWiki();
+  const [selectedCategory, setSelectedCategory] = useState<PageCategory | null>(null);
 
   const staff = isStaff(currentUser);
-  const recentPages = useMemo(() => pages.slice(0, 6), [pages]);
+
+  const displayedPages = useMemo(() => {
+    if (!selectedCategory) return pages.slice(0, 6);
+    return pages.filter((p) => p.category === selectedCategory).slice(0, 24);
+  }, [pages, selectedCategory]);
 
   const countsByCategory = useMemo(() => {
     const counts: Record<PageCategory, number> = {
@@ -32,6 +38,7 @@ export default function HomePage() {
       faction: 0,
       event: 0,
       note: 0,
+      other: 0,
     };
     for (const p of pages) {
       counts[p.category] += 1;
@@ -101,20 +108,47 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Cards de Categorias (estilo Fandom) */}
+      {/* Cards de Categorias (clicáveis para filtrar) */}
       <section className="space-y-3">
-        <h2 className="font-display text-lg font-bold">Explorar por Categoria</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold">Explorar por Categoria</h2>
+          {selectedCategory && (
+            <button
+              type="button"
+              onClick={() => setSelectedCategory(null)}
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs text-amber-400 hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <X className="h-3 w-3" />
+              Limpar filtro ({PAGE_CATEGORIES[selectedCategory].label})
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => {
             const meta = PAGE_CATEGORIES[catId];
+            const active = selectedCategory === catId;
             return (
-              <div
+              <button
                 key={catId}
-                className="rounded-xl border p-4 transition hover:border-amber-500/40"
-                style={{
-                  backgroundColor: "var(--bg-surface)",
-                  borderColor: "var(--border-subtle)",
-                }}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  setSelectedCategory((prev) => (prev === catId ? null : catId))
+                }
+                className={`rounded-xl border p-4 text-left transition ${
+                  active
+                    ? "border-amber-500 bg-[var(--accent-soft)] ring-1 ring-amber-500/40"
+                    : "hover:border-amber-500/40"
+                }`}
+                style={
+                  active
+                    ? undefined
+                    : {
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-subtle)",
+                      }
+                }
               >
                 <div
                   className="mb-2 h-1.5 w-8 rounded-full"
@@ -124,68 +158,84 @@ export default function HomePage() {
                 <div className="mt-0.5 text-xs text-[var(--text-muted)]">
                   {meta.pluralLabel}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
       </section>
 
-      {/* Atualizadas Recentemente + Resumo do Mapa */}
+      {/* Atualizadas Recentemente (ou filtradas) + Resumo do Mapa */}
       <section className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
             <h2 className="font-display flex items-center gap-2 text-lg font-bold">
               <Clock className="h-4 w-4 text-amber-500" />
-              Atualizadas Recentemente
+              {selectedCategory
+                ? PAGE_CATEGORIES[selectedCategory].pluralLabel
+                : "Atualizadas Recentemente"}
             </h2>
             <span className="text-xs text-[var(--text-muted)]">
-              {pages.length} páginas acessíveis
+              {selectedCategory
+                ? `${displayedPages.length} nesta categoria`
+                : `${pages.length} páginas acessíveis`}
             </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            {recentPages.map((page) => {
-              const meta = PAGE_CATEGORIES[page.category];
-              return (
-                <Link
-                  key={page.id}
-                  href={`/wiki/${page.slug}`}
-                  className="group flex flex-col justify-between rounded-xl border p-4 transition hover:border-amber-500/50 hover:bg-[var(--bg-elevated)]"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-subtle)",
-                  }}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-display text-base font-bold group-hover:text-amber-400">
-                        {page.title}
-                      </h3>
-                      <span
-                        className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
-                      >
-                        {meta.label}
-                      </span>
+          {displayedPages.length === 0 ? (
+            <div
+              className="rounded-xl border p-8 text-center text-xs text-[var(--text-muted)]"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              Nenhuma página nesta categoria ainda. Que tal criar a primeira?
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {displayedPages.map((page) => {
+                const meta = PAGE_CATEGORIES[page.category];
+                return (
+                  <Link
+                    key={page.id}
+                    href={`/wiki/${page.slug}`}
+                    className="group flex flex-col justify-between rounded-xl border p-4 transition hover:border-amber-500/50 hover:bg-[var(--bg-elevated)]"
+                    style={{
+                      backgroundColor: "var(--bg-surface)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-display text-base font-bold group-hover:text-amber-400">
+                          {page.title}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      {page.is_spoiler && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                          <ShieldAlert className="h-2.5 w-2.5" />
+                          Spoiler
+                        </span>
+                      )}
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {page.summary || "Sem resumo cadastrado."}
+                      </p>
                     </div>
-                    {page.is_spoiler && (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
-                        <ShieldAlert className="h-2.5 w-2.5" />
-                        Spoiler
-                      </span>
-                    )}
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {page.summary || "Sem resumo cadastrado."}
-                    </p>
-                  </div>
 
-                  <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                    <span className="truncate">{page.folder_path}</span>
-                    <span>{formatDateTime(page.updated_at)}</span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+                    <div className="mt-3 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                      <span className="truncate">{page.folder_path}</span>
+                      <span>{formatDateTime(page.updated_at)}</span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Destaque do Mapa */}

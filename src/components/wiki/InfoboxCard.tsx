@@ -102,7 +102,7 @@ export function InfoboxCard({ page, linkedPin }: InfoboxCardProps) {
         )}
       </div>
 
-      {linkedPin && (
+      {linkedPin ? (
         <div
           className="border-t p-3"
           style={{ borderColor: "var(--border-subtle)" }}
@@ -115,6 +115,22 @@ export function InfoboxCard({ page, linkedPin }: InfoboxCardProps) {
             Ver &ldquo;{linkedPin.label}&rdquo; no Mapa
           </Link>
         </div>
+      ) : (
+        page.category === "location" && (
+          <div
+            className="border-t p-3"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <Link
+              href={`/map?createForPage=${page.id}`}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-amber-400"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <MapPin className="h-3.5 w-3.5 text-amber-500" />
+              Marcar este local no Mapa
+            </Link>
+          </div>
+        )
       )}
     </aside>
   );

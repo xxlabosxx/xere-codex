@@ -103,6 +103,18 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "status", label: "Classificação", placeholder: "Lore, Cosmologia, Regra da Casa..." },
     ],
   },
+  other: {
+    id: "other",
+    label: "Outros",
+    pluralLabel: "Outros Temas",
+    color: "#14b8a6",
+    badgeClass: "bg-teal-500/15 text-teal-400 border-teal-500/30",
+    fields: [
+      { key: "subtype", label: "Subtipo / Tema", placeholder: "Magia, Bestiário, Religião, Raça..." },
+      { key: "origin", label: "Origem / Relação", placeholder: "Ex: Plano Astral, Floresta Sul" },
+      { key: "status", label: "Status", placeholder: "Ativo, Raro, Extinto, Proibido..." },
+    ],
+  },
 };
 
 export const PIN_TYPES: Record<
@@ -116,4 +128,5 @@ export const PIN_TYPES: Record<
   landmark: { label: "Ponto de Interesse", defaultColor: "#a855f7", symbol: "★" },
   port: { label: "Porto", defaultColor: "#38bdf8", symbol: "⚓" },
   camp: { label: "Acampamento / Forte", defaultColor: "#84cc16", symbol: "▲" },
+  other: { label: "Outro", defaultColor: "#14b8a6", symbol: "✦" },
 };

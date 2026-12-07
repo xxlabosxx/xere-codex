@@ -215,4 +215,18 @@ Cidade ligada a [[Valdris]] e dominada pela [[Liga dos Mercadores]]. #navegacao
     expect(parsed.wikilinks).toEqual(["Valdris", "Liga dos Mercadores"]);
     expect(normalizeFolderPath("Reinos\\Norte\\")).toBe("/Reinos/Norte");
   });
+
+  it("mapeia categorias diversas (outros/bestiário) para 'other'", () => {
+    const raw = `---
+title: Grifo de Âmbar
+category: bestiário
+subtype: Criatura Alada
+---
+
+Habita as montanhas do norte.
+`;
+    const parsed = parseObsidianMarkdown("Bestiário/Grifo de Âmbar.md", raw, true);
+    expect(parsed.input.category).toBe("other");
+    expect(parsed.input.infobox_data.subtype).toBe("Criatura Alada");
+  });
 });

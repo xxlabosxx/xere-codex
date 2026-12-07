@@ -9,6 +9,7 @@ import {
   Edit3,
   ExternalLink,
   MapPin as MapPinIcon,
+  Maximize2,
   Plus,
   Search,
   Trash2,
@@ -39,6 +40,7 @@ const InteractiveMapCanvas = dynamic(
 function MapPageContent() {
   const searchParams = useSearchParams();
   const queryPinId = searchParams.get("pin");
+  const createForPageId = searchParams.get("createForPage");
 
   const {
     currentUser,
@@ -57,9 +59,12 @@ function MapPageContent() {
   const primaryMap = maps.find((m) => m.is_primary) ?? maps[0] ?? null;
 
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [filterType, setFilterType] = useState<PinType | "all">("all");
   const [selectedPinId, setSelectedPinId] = useState<string | null>(queryPinId);
-  const [addingPinMode, setAddingPinMode] = useState(false);
+  const [addingPinMode, setAddingPinMode] = useState(Boolean(createForPageId));
+  const [fitTrigger, setFitTrigger] = useState(0);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Modal Criar/Editar Pin
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -86,10 +91,33 @@ function MapPageContent() {
     }
   }, [queryPinId]);
 
+  useEffect(() => {
+    if (createForPageId) {
+      setAddingPinMode(true);
+    }
+  }, [createForPageId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && addingPinMode) {
+        setAddingPinMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [addingPinMode]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage((prev) => (prev === msg ? null : prev)), 3000);
+  };
+
   const pagesById = useMemo(
     () => new Map(pages.map((p) => [p.id, p])),
     [pages]
   );
+
+  const preselectedPage = createForPageId ? pagesById.get(createForPageId) ?? null : null;
 
   const filteredPins = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -119,11 +147,11 @@ function MapPageContent() {
     setAddingPinMode(false);
     setEditingPin(null);
     setPinCoords({ x, y });
-    setPinLabel("");
+    setPinLabel(preselectedPage?.title ?? "");
     setPinType("city");
     setPinColor(PIN_TYPES.city.defaultColor);
-    setPinPageId("");
-    setPinDescription("");
+    setPinPageId(preselectedPage?.id ?? "");
+    setPinDescription(preselectedPage?.summary ?? "");
     setPinModalOpen(true);
   };
 
@@ -151,6 +179,7 @@ function MapPageContent() {
           page_id: pinPageId || null,
           short_description: pinDescription.trim(),
         });
+        showToast(`Pin "${pinLabel.trim()}" atualizado.`);
       } else {
         const created = await createPin({
           map_id: primaryMap.id,
@@ -163,6 +192,7 @@ function MapPageContent() {
           color: pinColor,
         });
         setSelectedPinId(created.id);
+        showToast(`Pin "${created.label}" adicionado ao mapa.`);
       }
       setPinModalOpen(false);
     } finally {
@@ -174,6 +204,7 @@ function MapPageContent() {
     if (!confirm(`Remover o pin "${pin.label}" do mapa?`)) return;
     await softDeletePin(pin.id);
     if (selectedPinId === pin.id) setSelectedPinId(null);
+    showToast(`Pin "${pin.label}" movido para a lixeira.`);
   };
 
   const handleMapUploadSubmit = async (e: React.FormEvent) => {
@@ -212,20 +243,64 @@ function MapPageContent() {
       {/* HUD Superior Flutuante */}
       <div className="pointer-events-none absolute left-3 right-3 top-3 z-[450] flex flex-wrap items-center justify-between gap-2">
         <div
-          className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border p-2 shadow-xl backdrop-blur-md"
+          className="pointer-events-auto relative flex flex-wrap items-center gap-2 rounded-xl border p-2 shadow-xl backdrop-blur-md"
           style={{
             backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
             borderColor: "var(--border-subtle)",
           }}
         >
-          <div className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}>
-            <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar local no mapa..."
-              className="w-36 bg-transparent outline-none sm:w-48"
-            />
+          <div className="relative">
+            <div className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}>
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                value={search}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar local no mapa..."
+                className="w-36 bg-transparent outline-none sm:w-48"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {searchFocused && search.trim().length > 0 && (
+              <div
+                className="absolute left-0 right-0 top-full z-[460] mt-1 max-h-56 overflow-y-auto rounded-xl border p-1 shadow-2xl"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {filteredPins.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-[var(--text-muted)]">
+                    Nenhum local encontrado.
+                  </div>
+                ) : (
+                  filteredPins.map((pin) => (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      onMouseDown={() => {
+                        setSelectedPinId(pin.id);
+                        setSearchFocused(false);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--bg-hover)]"
+                    >
+                      <span>{PIN_TYPES[pin.pin_type].symbol}</span>
+                      <span className="truncate font-medium">{pin.label}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
           </div>
 
           <select
@@ -244,6 +319,18 @@ function MapPageContent() {
               </option>
             ))}
           </select>
+
+          {primaryMap && (
+            <button
+              type="button"
+              onClick={() => setFitTrigger((n) => n + 1)}
+              className="rounded-lg border p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: "var(--border-subtle)" }}
+              title="Centralizar mapa na tela"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
@@ -290,6 +377,34 @@ function MapPageContent() {
         </div>
       </div>
 
+      {/* Faixa de Instrução no Modo Adicionar Pin */}
+      {addingPinMode && primaryMap && (
+        <div className="pointer-events-none absolute left-1/2 top-20 z-[450] -translate-x-1/2">
+          <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-emerald-400/50 bg-emerald-950/90 px-4 py-2 text-xs text-emerald-100 shadow-2xl backdrop-blur-md">
+            <Crosshair className="h-4 w-4 animate-pulse text-emerald-400" />
+            <span>
+              {preselectedPage
+                ? `Clique no mapa para marcar: ${preselectedPage.title}`
+                : "Clique em qualquer ponto do mapa para posicionar o novo pin"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAddingPinMode(false)}
+              className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-white/20"
+            >
+              Cancelar (ESC)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Toast discreto */}
+      {toastMessage && (
+        <div className="pointer-events-none absolute bottom-5 right-5 z-[460] rounded-xl border border-emerald-500/40 bg-emerald-950/90 px-4 py-2 text-xs font-medium text-emerald-200 shadow-xl">
+          {toastMessage}
+        </div>
+      )}
+
       {/* Canvas Leaflet */}
       {primaryMap ? (
         <InteractiveMapCanvas
@@ -297,6 +412,7 @@ function MapPageContent() {
           pins={filteredPins}
           selectedPinId={selectedPinId}
           addingPinMode={addingPinMode}
+          fitTrigger={fitTrigger}
           onSelectPin={(pin) => setSelectedPinId(pin.id)}
           onPickCoordinate={handlePickCoordinate}
         />

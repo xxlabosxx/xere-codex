@@ -188,14 +188,21 @@ export default function WikiArticlePage({
           {page.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {page.tags.map((tag) => (
-                <span
+                <button
                   key={tag}
-                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("wiki:open-search", { detail: `#${tag}` })
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)] transition hover:border-amber-500/60 hover:text-amber-400"
                   style={{ borderColor: "var(--border-subtle)" }}
+                  title={`Buscar páginas com #${tag}`}
                 >
                   <Hash className="h-2.5 w-2.5 text-amber-500" />
                   {tag}
-                </span>
+                </button>
               ))}
             </div>
           )}

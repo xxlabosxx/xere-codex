@@ -7,7 +7,8 @@ export type PageCategory =
   | "item"
   | "faction"
   | "event"
-  | "note";
+  | "note"
+  | "other";
 
 export type PinType =
   | "capital"
@@ -16,7 +17,8 @@ export type PinType =
   | "dungeon"
   | "landmark"
   | "port"
-  | "camp";
+  | "camp"
+  | "other";
 
 export interface CustomInfoboxField {
   label: string;
@@ -57,7 +59,8 @@ export interface InfoboxData {
   gm_name?: string;
   location?: string;
   participants?: string;
-  // shared
+  // other & shared
+  subtype?: string;
   status?: string;
   custom_fields?: CustomInfoboxField[];
   [key: string]: string | CustomInfoboxField[] | undefined;

@@ -167,6 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [explorerTab, setExplorerTab] = useState<ExplorerTab>("folders");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [initialSearchQuery, setInitialSearchQuery] = useState("");
 
   const isPublicAuthRoute =
     pathname === "/login" ||
@@ -177,11 +178,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setInitialSearchQuery("");
         setSearchOpen((prev) => !prev);
       }
     };
+    const onOpenSearch = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail ?? "";
+      setInitialSearchQuery(detail);
+      setSearchOpen(true);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("wiki:open-search", onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("wiki:open-search", onOpenSearch);
+    };
   }, []);
 
   useEffect(() => {
@@ -202,6 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       faction: [],
       event: [],
       note: [],
+      other: [],
     };
     for (const p of pages) {
       grouped[p.category].push(p);
@@ -538,6 +550,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
       )}
+
+      {currentUser && (
+        <div
+          className="flex items-center justify-between gap-2 border-t p-3 text-xs sm:hidden"
+          style={{ borderColor: "var(--border-subtle)" }}
+        >
+          <div className="min-w-0">
+            <div className="truncate font-semibold">{currentUser.display_name}</div>
+            <div className="text-[10px] uppercase tracking-wider text-amber-500">
+              {currentUser.role}
+            </div>
+          </div>
+          <button
+            onClick={async () => {
+              await signOut();
+              router.push("/login");
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 px-2.5 py-1.5 text-rose-400 hover:bg-rose-500/10"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sair
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -757,7 +793,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1">{children}</main>
       </div>
 
-      <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <CommandPalette
+        open={searchOpen}
+        initialQuery={initialSearchQuery}
+        onClose={() => {
+          setSearchOpen(false);
+          setInitialSearchQuery("");
+        }}
+      />
     </div>
   );
 }
