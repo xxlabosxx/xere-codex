@@ -1,0 +1,184 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { ExternalLink, Network, Search } from "lucide-react";
+import { useWiki } from "@/components/providers/WikiProvider";
+import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import type { PageCategory } from "@/lib/data/types";
+import type {
+  GraphLinkItem,
+  GraphNodeItem,
+} from "@/components/graph/KnowledgeGraphCanvas";
+
+const KnowledgeGraphCanvas = dynamic(
+  () =>
+    import("@/components/graph/KnowledgeGraphCanvas").then(
+      (mod) => mod.KnowledgeGraphCanvas
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
+        Renderizando grafo de conexões...
+      </div>
+    ),
+  }
+);
+
+export default function GraphPage() {
+  const { pages, links } = useWiki();
+  const [filterCat, setFilterCat] = useState<PageCategory | "all">("all");
+  const [search, setSearch] = useState("");
+  const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
+
+  const { graphNodes, graphLinks } = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filteredPages = pages.filter((p) => {
+      if (filterCat !== "all" && p.category !== filterCat) return false;
+      if (q) {
+        const hay = `${p.title} ${p.tags.join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const visibleIds = new Set(filteredPages.map((p) => p.id));
+    const degreeCount = new Map<string, number>();
+
+    const validLinks: GraphLinkItem[] = [];
+    for (const l of links) {
+      if (
+        l.target_page_id &&
+        visibleIds.has(l.source_page_id) &&
+        visibleIds.has(l.target_page_id) &&
+        l.source_page_id !== l.target_page_id
+      ) {
+        validLinks.push({ source: l.source_page_id, target: l.target_page_id });
+        degreeCount.set(l.source_page_id, (degreeCount.get(l.source_page_id) ?? 0) + 1);
+        degreeCount.set(l.target_page_id, (degreeCount.get(l.target_page_id) ?? 0) + 1);
+      }
+    }
+
+    const nodes: GraphNodeItem[] = filteredPages.map((p) => ({
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      category: p.category,
+      color: PAGE_CATEGORIES[p.category].color,
+      degree: degreeCount.get(p.id) ?? 0,
+    }));
+
+    return { graphNodes: nodes, graphLinks: validLinks };
+  }, [filterCat, links, pages, search]);
+
+  const selectedPage = useMemo(
+    () => (selectedNode ? pages.find((p) => p.id === selectedNode.id) ?? null : null),
+    [pages, selectedNode]
+  );
+
+  return (
+    <div className="relative h-[calc(100vh-3.5rem)] w-full overflow-hidden">
+      {/* Controles flutuantes */}
+      <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border p-2 shadow-xl backdrop-blur-md"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold">
+            <Network className="h-4 w-4 text-amber-500" />
+            Grafo ({graphNodes.length} nós, {graphLinks.length} links)
+          </span>
+
+          <div className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}>
+            <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filtrar nó ou #tag..."
+              className="w-36 bg-transparent outline-none"
+            />
+          </div>
+
+          <select
+            value={filterCat}
+            onChange={(e) => setFilterCat(e.target.value as PageCategory | "all")}
+            className="rounded-lg border px-2.5 py-1 text-xs outline-none"
+            style={{
+              backgroundColor: "var(--bg-canvas)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <option value="all">Todas categorias</option>
+            {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => (
+              <option key={catId} value={catId}>
+                {PAGE_CATEGORIES[catId].label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Legenda */}
+        <div
+          className="pointer-events-auto hidden flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-[11px] backdrop-blur-md lg:flex"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => (
+            <span key={catId} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: PAGE_CATEGORIES[catId].color }}
+              />
+              {PAGE_CATEGORIES[catId].label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <KnowledgeGraphCanvas
+        nodes={graphNodes}
+        links={graphLinks}
+        selectedNodeId={selectedNode?.id ?? null}
+        onSelectNode={(n) => setSelectedNode(n)}
+      />
+
+      {selectedPage && (
+        <div
+          className="absolute bottom-4 left-4 z-20 w-80 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--bg-surface) 95%, transparent)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <span
+            className={`inline-block rounded border px-2 py-0.5 text-[10px] font-semibold ${
+              PAGE_CATEGORIES[selectedPage.category].badgeClass
+            }`}
+          >
+            {PAGE_CATEGORIES[selectedPage.category].label}
+          </span>
+          <h3 className="font-display mt-1.5 text-lg font-bold">
+            {selectedPage.title}
+          </h3>
+          <p className="mt-1 line-clamp-3 text-xs text-[var(--text-secondary)]">
+            {selectedPage.summary || "Sem resumo cadastrado."}
+          </p>
+          <Link
+            href={`/wiki/${selectedPage.slug}`}
+            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Abrir Página
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}

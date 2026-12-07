@@ -1,0 +1,120 @@
+export interface ExtractedWikilink {
+  raw: string;
+  targetTitle: string;
+  targetSlug: string;
+  alias: string;
+}
+
+export interface TocHeading {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+export function slugify(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "") || "pagina";
+}
+
+function stripCodeBlocks(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`\n]+`/g, " ");
+}
+
+export function extractWikilinks(markdown: string): ExtractedWikilink[] {
+  const cleaned = stripCodeBlocks(markdown);
+  const regex = /\[\[([^[\]\n]+)\]\]/g;
+  const seen = new Set<string>();
+  const results: ExtractedWikilink[] = [];
+
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(cleaned)) !== null) {
+    const inner = match[1].trim();
+    if (!inner) continue;
+
+    const [rawTarget, rawAlias] = inner.split("|");
+    // Remove section anchors (#Heading) and optional folder path (Folder/Note -> Note)
+    const withoutAnchor = rawTarget.split("#")[0].trim();
+    if (!withoutAnchor) continue;
+    const targetTitle = withoutAnchor.includes("/")
+      ? withoutAnchor.split("/").pop()!.trim()
+      : withoutAnchor;
+    if (!targetTitle) continue;
+
+    const targetSlug = slugify(targetTitle);
+    const alias = (rawAlias ?? targetTitle).trim();
+    const dedupeKey = targetTitle.toLowerCase();
+
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      results.push({
+        raw: match[0],
+        targetTitle,
+        targetSlug,
+        alias,
+      });
+    }
+  }
+
+  return results;
+}
+
+export function extractInlineTags(markdown: string): string[] {
+  const cleaned = stripCodeBlocks(markdown)
+    // Remove markdown headings so "# Title" is not treated as a tag
+    .replace(/^\s{0,3}#{1,6}\s+.*$/gm, " ")
+    // Remove URLs so fragments like https://site.com#anchor are ignored
+    .replace(/https?:\/\/\S+/g, " ");
+
+  const tagRegex = /(?:^|[\s(,;])#([a-zA-ZÀ-ÿ0-9_-]{2,40})/g;
+  const tags = new Set<string>();
+
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(cleaned)) !== null) {
+    const tag = match[1].toLowerCase();
+    // Ignore 3 or 6-char hex color codes like #d97706 or #fff
+    if (/^[0-9a-f]{3}([0-9a-f]{3})?$/.test(tag)) continue;
+    tags.add(tag);
+  }
+
+  return Array.from(tags);
+}
+
+export function extractHeadings(markdown: string): TocHeading[] {
+  const withoutFences = markdown.replace(/```[\s\S]*?```/g, "");
+  const headings: TocHeading[] = [];
+  const lines = withoutFences.split(/\r?\n/);
+
+  for (const line of lines) {
+    const match = /^(#{2,3})\s+(.+)$/.exec(line.trim());
+    if (!match) continue;
+    const level = match[1].length as 2 | 3;
+    const text = match[2].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim();
+    if (!text) continue;
+    headings.push({
+      id: slugify(text),
+      text,
+      level,
+    });
+  }
+
+  return headings;
+}
+
+export function normalizeFolderPath(folderPath: string): string {
+  const trimmed = folderPath.trim().replace(/\\/g, "/");
+  if (!trimmed || trimmed === "/") return "/";
+  const parts = trimmed
+    .split("/")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length === 0 ? "/" : `/${parts.join("/")}`;
+}
