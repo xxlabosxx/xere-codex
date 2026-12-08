@@ -29,6 +29,10 @@ import type {
 } from "@/lib/data/types";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 import { optimizeImageForStorage } from "@/lib/media/image-optimizer";
+import {
+  computeMovedFolderPath,
+  remapPageFolderPath,
+} from "@/lib/folders/folder-tree";
 
 export interface WikiContextValue {
   mode: "supabase" | "demo";
@@ -501,13 +505,24 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
       }
       if (!currentUser) throw new Error("Usuário não autenticado.");
       const target = pages.find((p) => p.id === pageId);
+      const now = new Date().toISOString();
+      setSbData((prev) => {
+        const nextPages = prev.pages.map((p) =>
+          p.id === pageId
+            ? { ...p, folder_path: targetFolderPath, updated_by: currentUser.id, updated_at: now }
+            : p
+        );
+        const nextSnapshot = { ...prev, pages: nextPages };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
       await supabaseRepository.movePageToFolder(
         currentUser.id,
         pageId,
         targetFolderPath,
         target?.title
       );
-      await refresh();
+      await refresh(true);
     },
     [currentUser, demoState, pages, refresh, supabaseEnabled]
   );
@@ -519,13 +534,32 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (!currentUser) throw new Error("Usuário não autenticado.");
+      const nextFolder = computeMovedFolderPath(sourceFolderPath, targetParentPath);
+      if (nextFolder) {
+        const now = new Date().toISOString();
+        setSbData((prev) => {
+          const nextPages = prev.pages.map((p) => {
+            const remapped = remapPageFolderPath(
+              p.folder_path,
+              sourceFolderPath,
+              nextFolder
+            );
+            return remapped
+              ? { ...p, folder_path: remapped, updated_by: currentUser.id, updated_at: now }
+              : p;
+          });
+          const nextSnapshot = { ...prev, pages: nextPages };
+          saveWorkspaceCache(nextSnapshot);
+          return nextSnapshot;
+        });
+      }
       await supabaseRepository.moveFolder(
         currentUser.id,
         sourceFolderPath,
         targetParentPath,
         pages
       );
-      await refresh();
+      await refresh(true);
     },
     [currentUser, demoState, pages, refresh, supabaseEnabled]
   );

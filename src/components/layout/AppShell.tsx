@@ -45,6 +45,35 @@ import {
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
 
 const CUSTOM_FOLDERS_STORAGE_KEY = "wiki_rpg_custom_folders_v1";
+const COLLAPSED_FOLDERS_STORAGE_KEY = "wiki_rpg_collapsed_folders_v1";
+
+function loadCollapsedFolders(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_FOLDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+      .map((x) => normalizeFolderPath(x))
+      .filter((x) => x !== "/");
+  } catch {
+    return [];
+  }
+}
+
+function saveCollapsedFolders(folders: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      COLLAPSED_FOLDERS_STORAGE_KEY,
+      JSON.stringify(Array.from(new Set(folders)))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function loadCustomFolders(): string[] {
   if (typeof window === "undefined") return [];
@@ -144,6 +173,8 @@ function FolderTreeBranch({
   node,
   activeSlug,
   depth = 0,
+  collapsedFolders,
+  onToggleFolder,
   dragItem,
   dropTargetPath,
   onStartDrag,
@@ -154,6 +185,8 @@ function FolderTreeBranch({
   node: FolderNode;
   activeSlug?: string;
   depth?: number;
+  collapsedFolders: Set<string>;
+  onToggleFolder: (path: string) => void;
   dragItem: DragItem | null;
   dropTargetPath: string | null;
   onStartDrag: (item: DragItem) => void;
@@ -161,7 +194,7 @@ function FolderTreeBranch({
   onHoverTarget: (path: string | null) => void;
   onDropTarget: (targetFolderPath: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const expanded = depth === 0 || !collapsedFolders.has(node.path);
   const subFolders = Array.from(node.children.values()).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
@@ -200,7 +233,7 @@ function FolderTreeBranch({
             e.stopPropagation();
             if (canDropHere) onDropTarget(node.path);
           }}
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => onToggleFolder(node.path)}
           className={`flex w-full cursor-grab items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium transition active:cursor-grabbing ${
             isFolderDropTarget
               ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/70"
@@ -227,6 +260,8 @@ function FolderTreeBranch({
               node={child}
               activeSlug={activeSlug}
               depth={depth + 1}
+              collapsedFolders={collapsedFolders}
+              onToggleFolder={onToggleFolder}
               dragItem={dragItem}
               dropTargetPath={dropTargetPath}
               onStartDrag={onStartDrag}
@@ -318,12 +353,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [movingTree, setMovingTree] = useState(false);
   const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [collapsedFoldersList, setCollapsedFoldersList] = useState<string[]>([]);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
 
   useEffect(() => {
     setCustomFolders(loadCustomFolders());
+    setCollapsedFoldersList(loadCollapsedFolders());
   }, []);
+
+  const collapsedFoldersSet = useMemo(
+    () => new Set(collapsedFoldersList),
+    [collapsedFoldersList]
+  );
+
+  const handleToggleFolder = (folderPath: string) => {
+    setCollapsedFoldersList((prev) => {
+      const next = prev.includes(folderPath)
+        ? prev.filter((p) => p !== folderPath)
+        : [...prev, folderPath];
+      saveCollapsedFolders(next);
+      return next;
+    });
+  };
 
   const handleCreateFolder = (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,6 +416,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               (f) => remapPageFolderPath(f, currentDrag.path, newFolderPath) ?? f
             );
             saveCustomFolders(next);
+            return next;
+          });
+          setCollapsedFoldersList((prev) => {
+            const next = prev.map(
+              (f) => remapPageFolderPath(f, currentDrag.path, newFolderPath) ?? f
+            );
+            saveCollapsedFolders(next);
             return next;
           });
         }
@@ -767,6 +826,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <FolderTreeBranch
               node={folderTree}
               activeSlug={activeSlug}
+              collapsedFolders={collapsedFoldersSet}
+              onToggleFolder={handleToggleFolder}
               dragItem={dragItem}
               dropTargetPath={dropTargetPath}
               onStartDrag={setDragItem}
