@@ -579,7 +579,7 @@ function MapPageContent() {
                 required
                 value={pinLabel}
                 onChange={(e) => setPinLabel(e.target.value)}
-                placeholder="Ex: Porto de Valdris"
+                placeholder="Nome do local"
                 className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
                 style={{
                   backgroundColor: "var(--bg-canvas)",

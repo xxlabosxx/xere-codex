@@ -4,9 +4,10 @@ import { WikiProvider } from "@/components/providers/WikiProvider";
 import { AppShell } from "@/components/layout/AppShell";
 
 export const metadata: Metadata = {
-  title: "Wiki RPG Colaborativa",
-  description:
-    "Plataforma open-source de worldbuilding para mesas de RPG: wiki estilo Fandom, links e grafo estilo Obsidian e mapa interativo.",
+  title: "Codex de X'ere",
+  openGraph: {
+    title: "Codex de X'ere",
+  },
 };
 
 export default function RootLayout({

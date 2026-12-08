@@ -213,14 +213,16 @@ export const supabaseRepository = {
     existingPages: WikiPage[]
   ): Promise<WikiPage> {
     const supabase = createClient();
+    const pageId = crypto.randomUUID();
     const slug = await resolveUniqueSlug(input.slug || input.title);
     const normalizedTags = Array.from(
       new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))
     );
 
-    const { data, error } = await supabase
+    const { error: insertError } = await supabase
       .from("pages")
       .insert({
+        id: pageId,
         slug,
         title: input.title.trim(),
         folder_path: normalizeFolderPath(input.folder_path),
@@ -233,11 +235,19 @@ export const supabaseRepository = {
         is_spoiler: input.is_spoiler,
         created_by: actorId,
         updated_by: actorId,
-      })
+      });
+
+    if (insertError) throw new Error(insertError.message || "Falha ao criar página.");
+
+    const { data, error: selectError } = await supabase
+      .from("pages")
       .select("*")
+      .eq("id", pageId)
       .single();
 
-    if (error || !data) throw new Error(error?.message ?? "Falha ao criar página.");
+    if (selectError || !data) {
+      throw new Error(selectError?.message ?? "Falha ao carregar página criada.");
+    }
     const page = data as WikiPage;
 
     await supabase.from("page_revisions").insert({

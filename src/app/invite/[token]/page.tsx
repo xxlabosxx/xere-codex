@@ -108,7 +108,7 @@ export default function InvitePage({
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Ex: Lucas (Kaelen)"
+                  placeholder="Seu nome ou nome do personagem"
                   className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
                   style={{
                     backgroundColor: "var(--bg-canvas)",

@@ -285,7 +285,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ex: Valdris, Lyra Vance, Espada Solar..."
+            placeholder={categoryMeta.titlePlaceholder}
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
@@ -323,7 +323,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
             list="existing-folders"
             value={folderPath}
             onChange={(e) => setFolderPath(e.target.value)}
-            placeholder="/Reinos/Norte"
+            placeholder="/Pasta/Subpasta"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
@@ -344,7 +344,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           <input
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
-            placeholder="Uma frase resumindo este local, NPC ou item..."
+            placeholder="Resumo curto da página"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
@@ -360,7 +360,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           <input
             value={tagsRaw}
             onChange={(e) => setTagsRaw(e.target.value)}
-            placeholder="cidade, porto, campanha-principal"
+            placeholder="Tags separadas por vírgula"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
@@ -690,7 +690,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
             <input
               value={changeNote}
               onChange={(e) => setChangeNote(e.target.value)}
-              placeholder="Ex: Adicionado bairro do Cais e novo NPC"
+              placeholder="Descreva brevemente a alteração"
               className="w-full rounded-lg border px-2.5 py-2 text-xs outline-none focus:border-amber-500"
               style={{
                 backgroundColor: "var(--bg-canvas)",
