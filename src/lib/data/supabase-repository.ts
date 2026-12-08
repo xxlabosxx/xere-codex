@@ -15,7 +15,11 @@ import type {
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
-import { extractWikilinks, normalizeFolderPath, slugify } from "@/lib/markdown/wikilinks";
+import {
+  extractAllPageWikilinks,
+  normalizeFolderPath,
+  slugify,
+} from "@/lib/markdown/wikilinks";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 
 async function syncLinksForPage(
@@ -23,7 +27,7 @@ async function syncLinksForPage(
   allPages: WikiPage[]
 ): Promise<void> {
   const supabase = createClient();
-  const extracted = extractWikilinks(page.content_md);
+  const extracted = extractAllPageWikilinks(page);
 
   await supabase.from("page_links").delete().eq("source_page_id", page.id);
 

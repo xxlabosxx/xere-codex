@@ -14,7 +14,11 @@ import type {
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
-import { extractWikilinks, normalizeFolderPath, slugify } from "@/lib/markdown/wikilinks";
+import {
+  extractAllPageWikilinks,
+  normalizeFolderPath,
+  slugify,
+} from "@/lib/markdown/wikilinks";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 import {
   canApproveUsers,
@@ -101,7 +105,7 @@ function rebuildPageLinks(
   existingLinks: PageLink[],
   sourcePage: WikiPage
 ): PageLink[] {
-  const extracted = extractWikilinks(sourcePage.content_md);
+  const extracted = extractAllPageWikilinks(sourcePage);
   const pagesBySlug = new Map<string, WikiPage>();
   const pagesByTitle = new Map<string, WikiPage>();
 

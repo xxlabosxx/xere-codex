@@ -32,6 +32,10 @@ import { extractInlineTags } from "@/lib/markdown/wikilinks";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
 import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
 import {
+  SmartSuggestInput,
+  type PlainSuggestionOption,
+} from "@/components/ui/SmartSuggestInput";
+import {
   applyCommaTokenSuggestion,
   collectExistingTags,
   filterTagSuggestions,
@@ -149,6 +153,70 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
     const fromPages = pages.map((p) => p.folder_path).filter(Boolean);
     return Array.from(new Set([...defaults, ...fromPages])).sort();
   }, [pages]);
+
+  const folderSuggestOptions = useMemo<PlainSuggestionOption[]>(
+    () => folderSuggestions.map((f) => ({ value: f, kind: "folder" })),
+    [folderSuggestions]
+  );
+
+  // Coleta valores já utilizados em cada campo da Infobox em outras páginas
+  const infoboxFieldValueOptions = useMemo(() => {
+    const map = new Map<string, PlainSuggestionOption[]>();
+    const countsByField = new Map<string, Map<string, number>>();
+
+    for (const p of pages) {
+      if (!p.infobox_data) continue;
+      for (const [k, v] of Object.entries(p.infobox_data)) {
+        if (k === "custom_fields" || typeof v !== "string" || !v.trim()) continue;
+        let fieldCounts = countsByField.get(k);
+        if (!fieldCounts) {
+          fieldCounts = new Map<string, number>();
+          countsByField.set(k, fieldCounts);
+        }
+        for (const token of v.split(",")) {
+          const clean = token.trim();
+          if (!clean) continue;
+          fieldCounts.set(clean, (fieldCounts.get(clean) ?? 0) + 1);
+        }
+      }
+    }
+
+    for (const [fieldKey, fieldCounts] of countsByField.entries()) {
+      map.set(
+        fieldKey,
+        Array.from(fieldCounts.entries())
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"))
+          .map(([val, count]) => ({
+            value: val,
+            meta: count > 1 ? `${count}x` : undefined,
+            kind: "value" as const,
+          }))
+      );
+    }
+
+    return map;
+  }, [pages]);
+
+  const relationalInfoboxKeys = useMemo(
+    () =>
+      new Set([
+        "region",
+        "ruler",
+        "factions",
+        "notable_places",
+        "affiliation",
+        "current_location",
+        "owner",
+        "origin",
+        "leader",
+        "headquarters",
+        "allies",
+        "rivals",
+        "location",
+        "participants",
+      ]),
+    []
+  );
 
   const categoryMeta = PAGE_CATEGORIES[category];
 
@@ -431,9 +499,14 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
             Título da Página *
           </label>
-          <input
+          <SmartSuggestInput
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={setTitle}
+            pages={pages}
+            enableWikilinks={false}
+            enableHashTags={false}
+            suggestPagesInPlain
+            suggestExistingTagsInPlain
             placeholder={categoryMeta.titlePlaceholder}
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
@@ -468,10 +541,13 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
             Pasta (estilo Obsidian)
           </label>
-          <input
-            list="existing-folders"
+          <SmartSuggestInput
             value={folderPath}
-            onChange={(e) => setFolderPath(e.target.value)}
+            onChange={setFolderPath}
+            pages={pages}
+            enableWikilinks={false}
+            enableHashTags={false}
+            plainSuggestions={folderSuggestOptions}
             placeholder="/Pasta/Subpasta"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
@@ -479,20 +555,18 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
               borderColor: "var(--border-subtle)",
             }}
           />
-          <datalist id="existing-folders">
-            {folderSuggestions.map((f) => (
-              <option key={f} value={f} />
-            ))}
-          </datalist>
         </div>
 
         <div className="md:col-span-2">
           <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
-            Resumo Curto (exibido no mapa e previews)
+            Resumo Curto (aceita [[links]])
           </label>
-          <input
+          <SmartSuggestInput
             value={summary}
-            onChange={(e) => setSummary(e.target.value)}
+            onChange={setSummary}
+            pages={pages}
+            enableWikilinks
+            enableHashTags
             placeholder="Resumo curto da página"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
@@ -773,32 +847,46 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
               borderColor: "var(--border-subtle)",
             }}
           >
-            <h2 className="font-display mb-3 text-base font-bold">
+            <h2 className="font-display mb-1 text-base font-bold">
               Infobox ({categoryMeta.label})
             </h2>
+            <p className="mb-3 text-[11px] text-[var(--text-muted)]">
+              Use <code className="text-amber-400">[[página]]</code> para citar links clicáveis.
+            </p>
             <div className="space-y-3">
-              {categoryMeta.fields.map((field) => (
-                <div key={field.key}>
-                  <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-                    {field.label}
-                  </label>
-                  <input
-                    value={String(infoboxData[field.key] ?? "")}
-                    onChange={(e) =>
-                      setInfoboxData((prev) => ({
-                        ...prev,
-                        [field.key]: e.target.value,
-                      }))
-                    }
-                    placeholder={field.placeholder}
-                    className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
-                    style={{
-                      backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--border-subtle)",
-                    }}
-                  />
-                </div>
-              ))}
+              {categoryMeta.fields.map((field) => {
+                const isRelational = relationalInfoboxKeys.has(field.key);
+                return (
+                  <div key={field.key}>
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+                      {field.label}
+                    </label>
+                    <SmartSuggestInput
+                      value={String(infoboxData[field.key] ?? "")}
+                      onChange={(nextVal) =>
+                        setInfoboxData((prev) => ({
+                          ...prev,
+                          [field.key]: nextVal,
+                        }))
+                      }
+                      pages={pages}
+                      enableWikilinks
+                      enableHashTags
+                      commaSeparated
+                      plainSuggestions={infoboxFieldValueOptions.get(field.key) ?? []}
+                      suggestExistingTagsInPlain
+                      suggestPagesInPlain={isRelational}
+                      insertPlainPagesAsWikilink={isRelational}
+                      placeholder={field.placeholder}
+                      className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    />
+                  </div>
+                );
+              })}
 
               <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
                 <div className="mb-2 flex items-center justify-between">
@@ -836,22 +924,31 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
                           borderColor: "var(--border-subtle)",
                         }}
                       />
-                      <input
-                        value={cf.value}
-                        onChange={(e) =>
-                          setCustomFields((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, value: e.target.value } : item
+                      <div className="w-1/2">
+                        <SmartSuggestInput
+                          value={cf.value}
+                          onChange={(nextVal) =>
+                            setCustomFields((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, value: nextVal } : item
+                              )
                             )
-                          )
-                        }
-                        placeholder="Valor"
-                        className="w-1/2 rounded border px-2 py-1 text-xs outline-none"
-                        style={{
-                          backgroundColor: "var(--bg-canvas)",
-                          borderColor: "var(--border-subtle)",
-                        }}
-                      />
+                          }
+                          pages={pages}
+                          enableWikilinks
+                          enableHashTags
+                          commaSeparated
+                          suggestExistingTagsInPlain
+                          suggestPagesInPlain
+                          insertPlainPagesAsWikilink
+                          placeholder="Valor (aceita [[links]])"
+                          className="w-full rounded border px-2 py-1 text-xs outline-none focus:border-amber-500"
+                          style={{
+                            backgroundColor: "var(--bg-canvas)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -878,9 +975,12 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
             <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
               Resumo da Alteração (Histórico)
             </label>
-            <input
+            <SmartSuggestInput
               value={changeNote}
-              onChange={(e) => setChangeNote(e.target.value)}
+              onChange={setChangeNote}
+              pages={pages}
+              enableWikilinks
+              enableHashTags
               placeholder="Descreva brevemente a alteração"
               className="w-full rounded-lg border px-2.5 py-2 text-xs outline-none focus:border-amber-500"
               style={{

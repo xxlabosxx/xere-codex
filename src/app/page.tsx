@@ -18,6 +18,7 @@ import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { PageCategory } from "@/lib/data/types";
 import { formatDateTime } from "@/lib/utils";
 import { isStaff } from "@/lib/permissions";
+import { WikilinkText } from "@/components/wiki/WikilinkText";
 
 export default function HomePage() {
   const { settings, currentUser, pages, pins, maps, links } = useWiki();
@@ -223,7 +224,11 @@ export default function HomePage() {
                         </span>
                       )}
                       <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {page.summary || "Sem resumo cadastrado."}
+                        {page.summary ? (
+                          <WikilinkText text={page.summary} pages={pages} interactive={false} />
+                        ) : (
+                          "Sem resumo cadastrado."
+                        )}
                       </p>
                     </div>
 

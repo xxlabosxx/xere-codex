@@ -5,6 +5,7 @@ import {
   filterTagSuggestions,
   getActiveCommaToken,
 } from "@/lib/tags/tag-autocomplete";
+import { extractAllPageWikilinks } from "@/lib/markdown/wikilinks";
 
 describe("tag autocomplete", () => {
   const samplePages = [
@@ -48,5 +49,25 @@ describe("tag autocomplete", () => {
       "associação da guilda"
     );
     expect(nextValue).toBe("reino de x'ere, associação da guilda, ");
+  });
+
+  it("extrai [[wikilinks]] de corpo, resumo, campos da Infobox e campos extras", () => {
+    const links = extractAllPageWikilinks({
+      content_md: "História ligada a [[Reino de X'ere]].",
+      summary: "Cidade sede da [[Associação da Guilda]].",
+      infobox_data: {
+        ruler: "[[Rei Aldric]]",
+        factions: "[[Associação da Guilda]], [[Ordem Arcana]]",
+        custom_fields: [{ label: "Aliado", value: "[[Porto Norte]]" }],
+      },
+    });
+
+    expect(links.map((l) => l.targetTitle)).toEqual([
+      "Reino de X'ere",
+      "Associação da Guilda",
+      "Rei Aldric",
+      "Ordem Arcana",
+      "Porto Norte",
+    ]);
   });
 });

@@ -5,13 +5,15 @@ import Link from "next/link";
 import { MapPin, ShieldAlert } from "lucide-react";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { MapPin as MapPinType, WikiPage } from "@/lib/data/types";
+import { WikilinkText } from "@/components/wiki/WikilinkText";
 
 interface InfoboxCardProps {
   page: WikiPage;
+  pages?: WikiPage[];
   linkedPin?: MapPinType | null;
 }
 
-export function InfoboxCard({ page, linkedPin }: InfoboxCardProps) {
+export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
   const meta = PAGE_CATEGORIES[page.category];
   const entries = meta.fields
     .map((f) => ({
@@ -83,7 +85,9 @@ export function InfoboxCard({ page, linkedPin }: InfoboxCardProps) {
                 <span className="col-span-2 font-semibold text-[var(--text-muted)]">
                   {row.label}
                 </span>
-                <span className="col-span-3 text-[var(--text-primary)]">{row.value}</span>
+                <span className="col-span-3 text-[var(--text-primary)]">
+                  <WikilinkText text={row.value} pages={pages} />
+                </span>
               </div>
             ))}
             {customFields.map((row, idx) => (
@@ -95,7 +99,9 @@ export function InfoboxCard({ page, linkedPin }: InfoboxCardProps) {
                 <span className="col-span-2 font-semibold text-[var(--text-muted)]">
                   {row.label}
                 </span>
-                <span className="col-span-3 text-[var(--text-primary)]">{row.value}</span>
+                <span className="col-span-3 text-[var(--text-primary)]">
+                  <WikilinkText text={row.value} pages={pages} />
+                </span>
               </div>
             ))}
           </>

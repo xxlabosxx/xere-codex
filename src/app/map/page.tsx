@@ -27,6 +27,8 @@ import {
   filterTagSuggestions,
   normalizeTagSearch,
 } from "@/lib/tags/tag-autocomplete";
+import { SmartSuggestInput } from "@/components/ui/SmartSuggestInput";
+import { WikilinkText } from "@/components/wiki/WikilinkText";
 
 const InteractiveMapCanvas = dynamic(
   () =>
@@ -518,9 +520,18 @@ function MapPageContent() {
           )}
 
           <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-            {selectedPin.short_description ||
-              selectedLinkedPage?.summary ||
-              "Sem descrição rápida."}
+            {selectedPin.short_description || selectedLinkedPage?.summary ? (
+              <WikilinkText
+                text={
+                  selectedPin.short_description ||
+                  selectedLinkedPage?.summary ||
+                  ""
+                }
+                pages={pages}
+              />
+            ) : (
+              "Sem descrição rápida."
+            )}
           </p>
 
           {selectedLinkedPage && (
@@ -630,10 +641,15 @@ function MapPageContent() {
               <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
                 Nome do Local *
               </label>
-              <input
+              <SmartSuggestInput
                 required
                 value={pinLabel}
-                onChange={(e) => setPinLabel(e.target.value)}
+                onChange={setPinLabel}
+                pages={pages}
+                enableWikilinks={false}
+                enableHashTags={false}
+                suggestPagesInPlain
+                suggestExistingTagsInPlain
                 placeholder="Nome do local"
                 className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
                 style={{
@@ -717,13 +733,17 @@ function MapPageContent() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-                Descrição Rápida
+                Descrição Rápida (aceita [[links]])
               </label>
-              <textarea
+              <SmartSuggestInput
+                multiline
                 rows={3}
                 value={pinDescription}
-                onChange={(e) => setPinDescription(e.target.value)}
-                placeholder="Breve resumo exibido ao clicar no pin..."
+                onChange={setPinDescription}
+                pages={pages}
+                enableWikilinks
+                enableHashTags
+                placeholder="Breve resumo exibido ao clicar no pin... Use [[página]] para citar links."
                 className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500"
                 style={{
                   backgroundColor: "var(--bg-canvas)",

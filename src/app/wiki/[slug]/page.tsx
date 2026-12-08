@@ -19,6 +19,7 @@ import { useWiki } from "@/components/providers/WikiProvider";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import { InfoboxCard } from "@/components/wiki/InfoboxCard";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
+import { WikilinkText } from "@/components/wiki/WikilinkText";
 import { extractHeadings } from "@/lib/markdown/wikilinks";
 import { canDeleteEntity, canEditPage, isStaff } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/utils";
@@ -185,6 +186,12 @@ export default function WikiArticlePage({
             {page.title}
           </h1>
 
+          {page.summary && (
+            <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">
+              <WikilinkText text={page.summary} pages={pages} />
+            </p>
+          )}
+
           {page.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {page.tags.map((tag) => (
@@ -242,7 +249,7 @@ export default function WikiArticlePage({
       <div className="grid gap-8 lg:grid-cols-12">
         <article className="min-w-0 lg:col-span-8">
           <div className="lg:hidden mb-6">
-            <InfoboxCard page={page} linkedPin={linkedPin} />
+            <InfoboxCard page={page} pages={pages} linkedPin={linkedPin} />
           </div>
 
           <MarkdownRenderer content={page.content_md} pages={pages} />
@@ -278,7 +285,7 @@ export default function WikiArticlePage({
                       </div>
                       {src.summary && (
                         <div className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">
-                          {src.summary}
+                          <WikilinkText text={src.summary} pages={pages} interactive={false} />
                         </div>
                       )}
                     </Link>
@@ -304,7 +311,7 @@ export default function WikiArticlePage({
 
         {/* Coluna Direita Desktop: Infobox + Sumário */}
         <div className="hidden space-y-5 lg:col-span-4 lg:block">
-          <InfoboxCard page={page} linkedPin={linkedPin} />
+          <InfoboxCard page={page} pages={pages} linkedPin={linkedPin} />
 
           {headings.length > 0 && (
             <div

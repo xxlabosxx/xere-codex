@@ -5,6 +5,12 @@ export interface ExtractedWikilink {
   alias: string;
 }
 
+export interface WikilinkSourcePage {
+  content_md: string;
+  summary?: string;
+  infobox_data?: Record<string, unknown> | null;
+}
+
 export interface TocHeading {
   id: string;
   text: string;
@@ -65,6 +71,38 @@ export function extractWikilinks(markdown: string): ExtractedWikilink[] {
   }
 
   return results;
+}
+
+/**
+ * Extrai todos os [[wikilinks]] de uma página: corpo Markdown, resumo curto,
+ * campos da Infobox e campos extras personalizados.
+ */
+export function extractAllPageWikilinks(
+  page: WikilinkSourcePage
+): ExtractedWikilink[] {
+  const parts: string[] = [page.content_md || ""];
+
+  if (page.summary) {
+    parts.push(page.summary);
+  }
+
+  if (page.infobox_data && typeof page.infobox_data === "object") {
+    for (const [key, val] of Object.entries(page.infobox_data)) {
+      if (key === "custom_fields" && Array.isArray(val)) {
+        for (const item of val) {
+          if (item && typeof item === "object") {
+            const rec = item as { label?: unknown; value?: unknown };
+            if (typeof rec.label === "string") parts.push(rec.label);
+            if (typeof rec.value === "string") parts.push(rec.value);
+          }
+        }
+      } else if (typeof val === "string" && val.trim()) {
+        parts.push(val);
+      }
+    }
+  }
+
+  return extractWikilinks(parts.join("\n"));
 }
 
 export function extractInlineTags(markdown: string): string[] {
