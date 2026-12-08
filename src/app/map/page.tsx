@@ -8,6 +8,7 @@ import {
   Crosshair,
   Edit3,
   ExternalLink,
+  Hash,
   MapPin as MapPinIcon,
   Maximize2,
   Plus,
@@ -21,6 +22,11 @@ import { PAGE_CATEGORIES, PIN_TYPES } from "@/lib/data/infobox-templates";
 import type { MapPin, PinType } from "@/lib/data/types";
 import { canDeleteEntity, canUploadMap } from "@/lib/permissions";
 import { MAX_MAP_FILE_SIZE_BYTES, validateImageFile } from "@/lib/media/image-optimizer";
+import {
+  collectExistingTags,
+  filterTagSuggestions,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 
 const InteractiveMapCanvas = dynamic(
   () =>
@@ -119,15 +125,33 @@ function MapPageContent() {
 
   const preselectedPage = createForPageId ? pagesById.get(createForPageId) ?? null : null;
 
+  const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
+
+  const mapTagSuggestions = useMemo(
+    () => filterTagSuggestions(allExistingTags, search, { limit: 5 }),
+    [allExistingTags, search]
+  );
+
   const filteredPins = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const rawQ = search.trim();
+    const isTagOnly = rawQ.startsWith("#");
+    const normQ = normalizeTagSearch(rawQ);
     return pins.filter((pin) => {
       if (primaryMap && pin.map_id !== primaryMap.id) return false;
       if (filterType !== "all" && pin.pin_type !== filterType) return false;
-      if (q) {
+      if (normQ) {
         const linked = pin.page_id ? pagesById.get(pin.page_id) : null;
-        const hay = `${pin.label} ${pin.short_description} ${linked?.title ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (isTagOnly) {
+          const hasTag = (linked?.tags ?? []).some((t) =>
+            normalizeTagSearch(t).includes(normQ)
+          );
+          if (!hasTag) return false;
+        } else {
+          const hay = normalizeTagSearch(
+            `${pin.label} ${pin.short_description} ${linked?.title ?? ""} ${(linked?.tags ?? []).join(" ")}`
+          );
+          if (!hay.includes(normQ)) return false;
+        }
       }
       return true;
     });
@@ -273,12 +297,43 @@ function MapPageContent() {
 
             {searchFocused && search.trim().length > 0 && (
               <div
-                className="absolute left-0 right-0 top-full z-[460] mt-1 max-h-56 overflow-y-auto rounded-xl border p-1 shadow-2xl"
+                className="absolute left-0 right-0 top-full z-[460] mt-1 max-h-64 overflow-y-auto rounded-xl border p-1 shadow-2xl"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
                 }}
               >
+                {mapTagSuggestions.length > 0 && (
+                  <div
+                    className="mb-1 border-b px-2 py-1.5"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Sugestões de tags
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {mapTagSuggestions.map((item) => (
+                        <button
+                          key={item.tag}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setSearch(`#${item.tag}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:bg-[var(--accent-soft)]"
+                          style={{
+                            backgroundColor: "var(--bg-canvas)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        >
+                          <Hash className="h-2.5 w-2.5" />
+                          <span className="max-w-[140px] truncate">{item.tag}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {filteredPins.length === 0 ? (
                   <div className="px-3 py-2 text-xs text-[var(--text-muted)]">
                     Nenhum local encontrado.

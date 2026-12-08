@@ -30,6 +30,13 @@ import type {
 import { canCreateSpoiler } from "@/lib/permissions";
 import { extractInlineTags } from "@/lib/markdown/wikilinks";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
+import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
+import {
+  applyCommaTokenSuggestion,
+  collectExistingTags,
+  filterTagSuggestions,
+  getActiveCommaToken,
+} from "@/lib/tags/tag-autocomplete";
 import {
   MAX_ARTICLE_IMAGE_SIZE_BYTES,
   validateImageFile,
@@ -52,6 +59,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
 
   const canSpoiler = canCreateSpoiler(currentUser);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const tagsInputRef = useRef<HTMLInputElement | null>(null);
 
   const [title, setTitle] = useState(existingPage?.title ?? initialTitle);
   const [folderPath, setFolderPath] = useState(existingPage?.folder_path ?? "/");
@@ -86,6 +94,40 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
     startIndex: number;
   } | null>(null);
 
+  // Autocomplete #tag inline no Markdown
+  const [inlineTagTrigger, setInlineTagTrigger] = useState<{
+    query: string;
+    startIndex: number;
+  } | null>(null);
+  const [inlineTagActiveIndex, setInlineTagActiveIndex] = useState(-1);
+
+  // Autocomplete no campo de Tags (separadas por vírgula)
+  const [tagsFocused, setTagsFocused] = useState(false);
+  const [tagsCursor, setTagsCursor] = useState(0);
+  const [tagsActiveIndex, setTagsActiveIndex] = useState(-1);
+
+  const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
+
+  const activeCommaTag = useMemo(
+    () => getActiveCommaToken(tagsRaw, tagsCursor),
+    [tagsRaw, tagsCursor]
+  );
+
+  const tagFieldSuggestions = useMemo(() => {
+    if (!tagsFocused) return [];
+    return filterTagSuggestions(allExistingTags, activeCommaTag.token, {
+      exclude: activeCommaTag.otherTokens,
+      limit: 6,
+    });
+  }, [allExistingTags, activeCommaTag, tagsFocused]);
+
+  const inlineTagSuggestions = useMemo(() => {
+    if (!inlineTagTrigger) return [];
+    return filterTagSuggestions(allExistingTags, inlineTagTrigger.query, {
+      limit: 6,
+    });
+  }, [allExistingTags, inlineTagTrigger]);
+
   const autocompleteMatches = useMemo(() => {
     if (!wikiTrigger) return [];
     const q = wikiTrigger.query.toLowerCase();
@@ -116,14 +158,121 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
 
     const cursor = e.target.selectionStart ?? val.length;
     const beforeCursor = val.slice(0, cursor);
-    const match = /\[\[([^[\]\n]*)$/.exec(beforeCursor);
-    if (match) {
+    const wikiMatch = /\[\[([^[\]\n]*)$/.exec(beforeCursor);
+    if (wikiMatch) {
       setWikiTrigger({
-        query: match[1],
-        startIndex: cursor - match[1].length,
+        query: wikiMatch[1],
+        startIndex: cursor - wikiMatch[1].length,
       });
+      setInlineTagTrigger(null);
+      setInlineTagActiveIndex(-1);
+      return;
+    }
+
+    setWikiTrigger(null);
+
+    const tagMatch = /(?:^|[\s(,;])#([a-zA-ZÀ-ÿ0-9_-]{1,40})$/.exec(beforeCursor);
+    if (tagMatch) {
+      setInlineTagTrigger({
+        query: tagMatch[1],
+        startIndex: cursor - tagMatch[1].length,
+      });
+      setInlineTagActiveIndex(-1);
     } else {
-      setWikiTrigger(null);
+      setInlineTagTrigger(null);
+      setInlineTagActiveIndex(-1);
+    }
+  };
+
+  const insertInlineTagFromAutocomplete = (tag: string) => {
+    if (!inlineTagTrigger || !textareaRef.current) return;
+    const el = textareaRef.current;
+    const cursor = el.selectionStart ?? contentMd.length;
+    const prefix = contentMd.slice(0, inlineTagTrigger.startIndex);
+    const suffix = contentMd.slice(cursor);
+    const inlineValue = tag.includes(" ") ? tag.replace(/\s+/g, "-") : tag;
+    const nextValue = `${prefix}${inlineValue}${suffix}`;
+    setContentMd(nextValue);
+    setInlineTagTrigger(null);
+    setInlineTagActiveIndex(-1);
+
+    // Se a tag original tiver espaços (ex: "Associação da Guilda"), garante no campo de tags
+    if (tag.includes(" ")) {
+      const existing = tagsRaw
+        .split(",")
+        .map((t) => t.replace(/^#/, "").trim().toLowerCase())
+        .filter(Boolean);
+      if (!existing.includes(tag.toLowerCase())) {
+        setTagsRaw((prev) => (prev.trim() ? `${prev.trim().replace(/,\s*$/, "")}, ${tag}` : tag));
+      }
+    }
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = prefix.length + inlineValue.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!inlineTagTrigger || inlineTagSuggestions.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setInlineTagActiveIndex((prev) => (prev + 1) % inlineTagSuggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setInlineTagActiveIndex((prev) =>
+        prev <= 0 ? inlineTagSuggestions.length - 1 : prev - 1
+      );
+    } else if ((e.key === "Enter" || e.key === "Tab") && inlineTagActiveIndex >= 0) {
+      e.preventDefault();
+      const chosen = inlineTagSuggestions[inlineTagActiveIndex];
+      if (chosen) insertInlineTagFromAutocomplete(chosen.tag);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setInlineTagTrigger(null);
+      setInlineTagActiveIndex(-1);
+    }
+  };
+
+  const applyTagFieldSuggestion = (tag: string) => {
+    const { nextValue, nextCursor } = applyCommaTokenSuggestion(
+      tagsRaw,
+      activeCommaTag,
+      tag
+    );
+    setTagsRaw(nextValue);
+    setTagsCursor(nextCursor);
+    setTagsActiveIndex(-1);
+    requestAnimationFrame(() => {
+      const el = tagsInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleTagsInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!tagsFocused || tagFieldSuggestions.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setTagsActiveIndex((prev) => (prev + 1) % tagFieldSuggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setTagsActiveIndex((prev) =>
+        prev <= 0 ? tagFieldSuggestions.length - 1 : prev - 1
+      );
+    } else if ((e.key === "Enter" || e.key === "Tab") && tagsActiveIndex >= 0) {
+      e.preventDefault();
+      const chosen = tagFieldSuggestions[tagsActiveIndex];
+      if (chosen) applyTagFieldSuggestion(chosen.tag);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setTagsFocused(false);
+      setTagsActiveIndex(-1);
     }
   };
 
@@ -353,13 +502,34 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           />
         </div>
 
-        <div>
+        <div className="relative">
           <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
             Tags (separadas por vírgula)
           </label>
           <input
+            ref={tagsInputRef}
             value={tagsRaw}
-            onChange={(e) => setTagsRaw(e.target.value)}
+            onFocus={(e) => {
+              setTagsFocused(true);
+              setTagsCursor(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onBlur={() => {
+              setTagsFocused(false);
+              setTagsActiveIndex(-1);
+            }}
+            onClick={(e) =>
+              setTagsCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+            }
+            onKeyUp={(e) =>
+              setTagsCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length)
+            }
+            onKeyDown={handleTagsInputKeyDown}
+            onChange={(e) => {
+              setTagsRaw(e.target.value);
+              setTagsCursor(e.target.selectionStart ?? e.target.value.length);
+              setTagsActiveIndex(-1);
+              setTagsFocused(true);
+            }}
             placeholder="Tags separadas por vírgula"
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
@@ -367,6 +537,15 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
               borderColor: "var(--border-subtle)",
             }}
           />
+          {tagsFocused && tagFieldSuggestions.length > 0 && (
+            <TagSuggestionPopover
+              suggestions={tagFieldSuggestions}
+              activeIndex={tagsActiveIndex}
+              onSelect={applyTagFieldSuggestion}
+              onHoverIndex={setTagsActiveIndex}
+              className="absolute left-0 top-full mt-1"
+            />
+          )}
         </div>
 
         <div>
@@ -532,7 +711,8 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
                   ref={textareaRef}
                   value={contentMd}
                   onChange={handleTextareaChange}
-                  placeholder="Digite em Markdown... Use [[ para autocomplete de páginas existentes."
+                  onKeyDown={handleTextareaKeyDown}
+                  placeholder="Digite em Markdown... Use [[ para wikilinks ou # para sugerir tags."
                   className="font-mono-code min-h-[480px] w-full flex-1 resize-none bg-transparent p-4 text-xs leading-relaxed outline-none"
                 />
 
@@ -561,6 +741,17 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
                       </button>
                     ))}
                   </div>
+                )}
+
+                {!wikiTrigger && inlineTagTrigger && inlineTagSuggestions.length > 0 && (
+                  <TagSuggestionPopover
+                    suggestions={inlineTagSuggestions}
+                    activeIndex={inlineTagActiveIndex}
+                    onSelect={insertInlineTagFromAutocomplete}
+                    onHoverIndex={setInlineTagActiveIndex}
+                    title="Sugestões de #tag"
+                    className="absolute bottom-3 left-3"
+                  />
                 )}
               </div>
             )}

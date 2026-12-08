@@ -7,6 +7,12 @@ import { ExternalLink, Maximize2, Network, Search, ZoomIn, ZoomOut } from "lucid
 import { useWiki } from "@/components/providers/WikiProvider";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { PageCategory } from "@/lib/data/types";
+import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
+import {
+  collectExistingTags,
+  filterTagSuggestions,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 import type {
   GraphLinkItem,
   GraphNodeItem,
@@ -31,18 +37,61 @@ export default function GraphPage() {
   const { pages, links } = useWiki();
   const [filterCat, setFilterCat] = useState<PageCategory | "all">("all");
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [tagActiveIndex, setTagActiveIndex] = useState(-1);
   const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
   const [fitTrigger, setFitTrigger] = useState(0);
   const [zoomInTrigger, setZoomInTrigger] = useState(0);
   const [zoomOutTrigger, setZoomOutTrigger] = useState(0);
 
+  const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
+  const tagSuggestions = useMemo(() => {
+    if (!searchFocused) return [];
+    return filterTagSuggestions(allExistingTags, search, { limit: 6 });
+  }, [allExistingTags, search, searchFocused]);
+
+  const applyGraphTagSuggestion = (tag: string) => {
+    setSearch(`#${tag}`);
+    setTagActiveIndex(-1);
+    setSearchFocused(false);
+  };
+
+  const handleGraphSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!searchFocused || tagSuggestions.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setTagActiveIndex((prev) => (prev + 1) % tagSuggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setTagActiveIndex((prev) =>
+        prev <= 0 ? tagSuggestions.length - 1 : prev - 1
+      );
+    } else if ((e.key === "Enter" || e.key === "Tab") && tagActiveIndex >= 0) {
+      e.preventDefault();
+      const chosen = tagSuggestions[tagActiveIndex];
+      if (chosen) applyGraphTagSuggestion(chosen.tag);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setSearchFocused(false);
+      setTagActiveIndex(-1);
+    }
+  };
+
   const { graphNodes, graphLinks } = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const rawQ = search.trim();
+    const isTagOnly = rawQ.startsWith("#");
+    const normQ = normalizeTagSearch(rawQ);
     const filteredPages = pages.filter((p) => {
       if (filterCat !== "all" && p.category !== filterCat) return false;
-      if (q) {
-        const hay = `${p.title} ${p.tags.join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (normQ) {
+        if (isTagOnly) {
+          const hasTag = p.tags.some((t) => normalizeTagSearch(t).includes(normQ));
+          if (!hasTag) return false;
+        } else {
+          const hay = normalizeTagSearch(`${p.title} ${p.tags.join(" ")}`);
+          if (!hay.includes(normQ)) return false;
+        }
       }
       return true;
     });
@@ -97,14 +146,36 @@ export default function GraphPage() {
             Grafo ({graphNodes.length} nós, {graphLinks.length} links)
           </span>
 
-          <div className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}>
-            <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filtrar nó ou #tag..."
-              className="w-36 bg-transparent outline-none"
-            />
+          <div className="relative">
+            <div className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs" style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-canvas)" }}>
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                value={search}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => {
+                  setSearchFocused(false);
+                  setTagActiveIndex(-1);
+                }}
+                onKeyDown={handleGraphSearchKeyDown}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setTagActiveIndex(-1);
+                  setSearchFocused(true);
+                }}
+                placeholder="Filtrar nó ou #tag..."
+                className="w-36 bg-transparent outline-none"
+              />
+            </div>
+
+            {searchFocused && tagSuggestions.length > 0 && (
+              <TagSuggestionPopover
+                suggestions={tagSuggestions}
+                activeIndex={tagActiveIndex}
+                onSelect={applyGraphTagSuggestion}
+                onHoverIndex={setTagActiveIndex}
+                className="absolute left-0 top-full mt-1.5"
+              />
+            )}
           </div>
 
           <select

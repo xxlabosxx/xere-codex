@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   FileText,
   FolderOpen,
+  Hash,
   MapPin,
   Network,
   Plus,
@@ -14,6 +15,11 @@ import {
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import {
+  collectExistingTags,
+  filterTagSuggestions,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -34,27 +40,34 @@ export function CommandPalette({
     if (open) setQuery(initialQuery);
   }, [open, initialQuery]);
 
+  const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
+
+  const tagSuggestions = useMemo(
+    () => filterTagSuggestions(allExistingTags, query, { limit: 6 }),
+    [allExistingTags, query]
+  );
+
   const filteredPages = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return pages.slice(0, 8);
-    if (q.startsWith("#")) {
-      const tagNeedle = q.slice(1);
+    const rawQ = query.trim();
+    const normQ = normalizeTagSearch(rawQ);
+    if (!normQ) return pages.slice(0, 8);
+    if (rawQ.startsWith("#")) {
       return pages
-        .filter((p) => p.tags.some((t) => t.toLowerCase().includes(tagNeedle)))
+        .filter((p) => p.tags.some((t) => normalizeTagSearch(t).includes(normQ)))
         .slice(0, 12);
     }
     return pages
       .filter((p) => {
-        const haystack = [
-          p.title,
-          p.summary,
-          p.folder_path,
-          ...p.tags,
-          PAGE_CATEGORIES[p.category].label,
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(q);
+        const haystack = normalizeTagSearch(
+          [
+            p.title,
+            p.summary,
+            p.folder_path,
+            ...p.tags,
+            PAGE_CATEGORIES[p.category].label,
+          ].join(" ")
+        );
+        return haystack.includes(normQ);
       })
       .slice(0, 12);
   }, [pages, query]);
@@ -113,6 +126,39 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto p-2">
+          {/* Sugestões compactas de tags existentes */}
+          {tagSuggestions.length > 0 && (
+            <div
+              className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Tags:
+              </span>
+              {tagSuggestions.map((item) => (
+                <button
+                  key={item.tag}
+                  type="button"
+                  onClick={() => setQuery(`#${item.tag}`)}
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium text-amber-400 transition hover:bg-[var(--accent-soft)]"
+                  style={{
+                    backgroundColor: "var(--bg-canvas)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  <Hash className="h-2.5 w-2.5" />
+                  <span>{item.tag}</span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    {item.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Atalhos rápidos */}
           <div className="mb-2 flex flex-wrap gap-1.5 px-2 pt-1">
             <button
