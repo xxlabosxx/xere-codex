@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bold,
@@ -51,6 +51,25 @@ interface PageEditorProps {
   initialTitle?: string;
 }
 
+interface EditorDraft {
+  title: string;
+  folderPath: string;
+  category: PageCategory;
+  summary: string;
+  coverImageUrl: string;
+  tagsRaw: string;
+  isSpoiler: boolean;
+  infoboxData: InfoboxData;
+  customFields: CustomInfoboxField[];
+  contentMd: string;
+  changeNote: string;
+  savedAt: string;
+}
+
+function getDraftStorageKey(pageId?: string): string {
+  return `wiki_editor_draft_v1:${pageId ?? "new"}`;
+}
+
 export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps) {
   const router = useRouter();
   const {
@@ -91,6 +110,111 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  const draftKey = useMemo(
+    () => getDraftStorageKey(existingPage?.id),
+    [existingPage?.id]
+  );
+
+  // Restaura rascunho salvo localmente no navegador (proteção contra F5)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (raw) {
+        const draft = JSON.parse(raw) as Partial<EditorDraft>;
+        if (typeof draft.title === "string") setTitle(draft.title);
+        if (typeof draft.folderPath === "string") setFolderPath(draft.folderPath);
+        if (draft.category && draft.category in PAGE_CATEGORIES) {
+          setCategory(draft.category);
+        }
+        if (typeof draft.summary === "string") setSummary(draft.summary);
+        if (typeof draft.coverImageUrl === "string") {
+          setCoverImageUrl(draft.coverImageUrl);
+        }
+        if (typeof draft.tagsRaw === "string") setTagsRaw(draft.tagsRaw);
+        if (typeof draft.isSpoiler === "boolean") setIsSpoiler(draft.isSpoiler);
+        if (draft.infoboxData && typeof draft.infoboxData === "object") {
+          setInfoboxData(draft.infoboxData);
+        }
+        if (Array.isArray(draft.customFields)) {
+          setCustomFields(draft.customFields);
+        }
+        if (typeof draft.contentMd === "string") setContentMd(draft.contentMd);
+        if (typeof draft.changeNote === "string") setChangeNote(draft.changeNote);
+        setDraftRestored(true);
+      }
+    } catch {
+      // Ignora rascunho corrompido
+    } finally {
+      setDraftHydrated(true);
+    }
+  }, [draftKey]);
+
+  // Salva rascunho automaticamente no localStorage enquanto edita
+  useEffect(() => {
+    if (!draftHydrated || typeof window === "undefined") return;
+    const timer = window.setTimeout(() => {
+      try {
+        const draft: EditorDraft = {
+          title,
+          folderPath,
+          category,
+          summary,
+          coverImageUrl,
+          tagsRaw,
+          isSpoiler,
+          infoboxData,
+          customFields,
+          contentMd,
+          changeNote,
+          savedAt: new Date().toISOString(),
+        };
+        window.localStorage.setItem(draftKey, JSON.stringify(draft));
+      } catch {
+        // Ignora erro de cota do localStorage
+      }
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    draftHydrated,
+    draftKey,
+    title,
+    folderPath,
+    category,
+    summary,
+    coverImageUrl,
+    tagsRaw,
+    isSpoiler,
+    infoboxData,
+    customFields,
+    contentMd,
+    changeNote,
+  ]);
+
+  const handleDiscardDraft = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(draftKey);
+    }
+    setTitle(existingPage?.title ?? initialTitle);
+    setFolderPath(existingPage?.folder_path ?? "/");
+    setCategory(existingPage?.category ?? "location");
+    setSummary(existingPage?.summary ?? "");
+    setCoverImageUrl(existingPage?.cover_image_url ?? "");
+    setTagsRaw((existingPage?.tags ?? []).join(", "));
+    setIsSpoiler(existingPage?.is_spoiler ?? false);
+    setInfoboxData(existingPage?.infobox_data ?? {});
+    setCustomFields(existingPage?.infobox_data?.custom_fields ?? []);
+    setContentMd(
+      existingPage?.content_md ??
+        `# ${initialTitle || "Nova Página"}\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas.\n\n## Detalhes\n- \n`
+    );
+    setChangeNote("");
+    setDraftRestored(false);
+  };
 
   // Autocomplete [[wikilink
   const [wikiTrigger, setWikiTrigger] = useState<{
@@ -441,6 +565,9 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
         ? await updatePage(existingPage.id, payload)
         : await createPage(payload);
 
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(draftKey);
+      }
       router.push(`/wiki/${saved.slug}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar página.");
@@ -480,6 +607,21 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
           </button>
         </div>
       </div>
+
+      {draftRestored && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
+          <span>
+            Rascunho recuperado automaticamente do cache local do navegador.
+          </span>
+          <button
+            type="button"
+            onClick={handleDiscardDraft}
+            className="rounded border border-amber-500/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/20"
+          >
+            Descartar rascunho
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-300">

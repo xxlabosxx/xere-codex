@@ -10,6 +10,7 @@ import {
   Compass,
   FilePlus2,
   Folder,
+  FolderPlus,
   FolderTree,
   Hash,
   Home,
@@ -36,8 +37,42 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { PageCategory, WikiPage } from "@/lib/data/types";
 import { canAccessWiki, isStaff } from "@/lib/permissions";
-import { canDropFolderInto } from "@/lib/folders/folder-tree";
+import {
+  canDropFolderInto,
+  computeMovedFolderPath,
+  remapPageFolderPath,
+} from "@/lib/folders/folder-tree";
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
+
+const CUSTOM_FOLDERS_STORAGE_KEY = "wiki_rpg_custom_folders_v1";
+
+function loadCustomFolders(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_FOLDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+      .map((x) => normalizeFolderPath(x))
+      .filter((x) => x !== "/");
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomFolders(folders: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      CUSTOM_FOLDERS_STORAGE_KEY,
+      JSON.stringify(Array.from(new Set(folders)))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 type ExplorerTab = "folders" | "categories" | "tags";
 
@@ -63,7 +98,10 @@ interface FolderNode {
   pages: WikiPage[];
 }
 
-function buildFolderTree(pages: WikiPage[]): FolderNode {
+function buildFolderTree(
+  pages: WikiPage[],
+  customFolders: string[] = []
+): FolderNode {
   const root: FolderNode = {
     name: "Raiz",
     path: "/",
@@ -71,8 +109,8 @@ function buildFolderTree(pages: WikiPage[]): FolderNode {
     pages: [],
   };
 
-  for (const page of [...pages].sort((a, b) => a.title.localeCompare(b.title))) {
-    const parts = page.folder_path.split("/").filter(Boolean);
+  const ensureFolderPath = (folderPath: string): FolderNode => {
+    const parts = folderPath.split("/").filter(Boolean);
     let current = root;
     let accum = "";
     for (const part of parts) {
@@ -87,7 +125,16 @@ function buildFolderTree(pages: WikiPage[]): FolderNode {
       }
       current = current.children.get(part)!;
     }
-    current.pages.push(page);
+    return current;
+  };
+
+  for (const folderPath of customFolders) {
+    ensureFolderPath(folderPath);
+  }
+
+  for (const page of [...pages].sort((a, b) => a.title.localeCompare(b.title))) {
+    const targetNode = ensureFolderPath(page.folder_path);
+    targetNode.pages.push(page);
   }
 
   return root;
@@ -270,6 +317,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [dragItem, setDragItem] = useState<DragItem | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [movingTree, setMovingTree] = useState(false);
+  const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+
+  useEffect(() => {
+    setCustomFolders(loadCustomFolders());
+  }, []);
+
+  const handleCreateFolder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeFolderPath(newFolderName);
+    if (normalized === "/") {
+      setCreatingFolder(false);
+      setNewFolderName("");
+      return;
+    }
+    setCustomFolders((prev) => {
+      if (prev.includes(normalized)) return prev;
+      const next = [...prev, normalized];
+      saveCustomFolders(next);
+      return next;
+    });
+    setCreatingFolder(false);
+    setNewFolderName("");
+  };
 
   const handleDropToFolder = async (targetFolderPath: string) => {
     const currentDrag = dragItem;
@@ -282,6 +354,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (currentDrag.type === "page") {
         await movePageToFolder(currentDrag.id, targetFolderPath);
       } else {
+        const newFolderPath = computeMovedFolderPath(
+          currentDrag.path,
+          targetFolderPath
+        );
+        if (newFolderPath) {
+          setCustomFolders((prev) => {
+            const next = prev.map(
+              (f) => remapPageFolderPath(f, currentDrag.path, newFolderPath) ?? f
+            );
+            saveCustomFolders(next);
+            return next;
+          });
+        }
         await moveFolder(currentDrag.path, targetFolderPath);
       }
     } finally {
@@ -323,7 +408,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? pathname.split("/")[2]
     : undefined;
 
-  const folderTree = useMemo(() => buildFolderTree(pages), [pages]);
+  const folderTree = useMemo(
+    () => buildFolderTree(pages, customFolders),
+    [pages, customFolders]
+  );
 
   const pagesByCategory = useMemo(() => {
     const grouped: Record<PageCategory, WikiPage[]> = {
@@ -515,14 +603,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="p-3">
+      <div className="flex items-center gap-2 p-3">
         <Link
           href="/wiki/new"
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500"
+          className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500"
         >
           <FilePlus2 className="h-4 w-4" />
           Nova Página
         </Link>
+        <button
+          type="button"
+          onClick={() => {
+            setExplorerTab("folders");
+            setCreatingFolder((v) => !v);
+            setNewFolderName("");
+          }}
+          className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:bg-[var(--bg-hover)] hover:text-amber-400"
+          style={{ borderColor: "var(--border-subtle)" }}
+          title="Criar nova pasta"
+          aria-label="Criar nova pasta"
+        >
+          <FolderPlus className="h-4 w-4 text-amber-500" />
+        </button>
       </div>
 
       {/* Abas estilo Obsidian / Fandom */}
@@ -590,6 +692,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {explorerTab === "folders" && (
           <div className="space-y-1.5">
+            {creatingFolder && (
+              <form
+                onSubmit={handleCreateFolder}
+                className="flex items-center gap-1 rounded-lg border p-1.5"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <FolderPlus className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <input
+                  autoFocus
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setCreatingFolder(false);
+                      setNewFolderName("");
+                    }
+                  }}
+                  placeholder="Nome ou /Pasta/Sub"
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
+                />
+                <button
+                  type="submit"
+                  className="rounded bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-500"
+                >
+                  Criar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingFolder(false);
+                    setNewFolderName("");
+                  }}
+                  className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                  aria-label="Cancelar nova pasta"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
+
             {movingTree && (
               <div className="rounded-md bg-amber-500/10 px-2 py-1 text-center text-[11px] font-medium text-amber-400">
                 Movendo...

@@ -115,6 +115,65 @@ const DEFAULT_SETTINGS: WikiSettings = {
   updated_at: new Date().toISOString(),
 };
 
+const WORKSPACE_CACHE_KEY = "wiki_workspace_cache_v1";
+
+interface WorkspaceStateSnapshot {
+  settings: WikiSettings;
+  currentUser: UserProfile | null;
+  profiles: UserProfile[];
+  pages: WikiPage[];
+  deletedPages: WikiPage[];
+  links: PageLink[];
+  spoilerAccess: PageSpoilerAccess[];
+  maps: WikiMap[];
+  pins: MapPin[];
+  deletedPins: MapPin[];
+  auditLogs: AuditLog[];
+}
+
+function loadWorkspaceCache(): WorkspaceStateSnapshot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceStateSnapshot>;
+    if (!parsed || !Array.isArray(parsed.pages)) return null;
+    return {
+      settings: parsed.settings ?? DEFAULT_SETTINGS,
+      currentUser: parsed.currentUser ?? null,
+      profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
+      pages: parsed.pages,
+      deletedPages: Array.isArray(parsed.deletedPages) ? parsed.deletedPages : [],
+      links: Array.isArray(parsed.links) ? parsed.links : [],
+      spoilerAccess: Array.isArray(parsed.spoilerAccess) ? parsed.spoilerAccess : [],
+      maps: Array.isArray(parsed.maps) ? parsed.maps : [],
+      pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+      deletedPins: Array.isArray(parsed.deletedPins) ? parsed.deletedPins : [],
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveWorkspaceCache(snapshot: WorkspaceStateSnapshot) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearWorkspaceCache() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(WORKSPACE_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const WikiContext = createContext<WikiContextValue | null>(null);
 
 export function WikiProvider({ children }: { children: React.ReactNode }) {
@@ -128,19 +187,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   const [demoState, setDemoState] = useState<LocalStoreState>(() => loadDemoStore());
 
   // Supabase state
-  const [sbData, setSbData] = useState<{
-    settings: WikiSettings;
-    currentUser: UserProfile | null;
-    profiles: UserProfile[];
-    pages: WikiPage[];
-    deletedPages: WikiPage[];
-    links: PageLink[];
-    spoilerAccess: PageSpoilerAccess[];
-    maps: WikiMap[];
-    pins: MapPin[];
-    deletedPins: MapPin[];
-    auditLogs: AuditLog[];
-  }>({
+  const [sbData, setSbData] = useState<WorkspaceStateSnapshot>({
     settings: DEFAULT_SETTINGS,
     currentUser: null,
     profiles: [],
@@ -154,7 +201,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     auditLogs: [],
   });
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     if (!supabaseEnabled) {
       const loaded = loadDemoStore();
       setDemoState(loaded);
@@ -162,10 +209,12 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setLoading(true);
+    if (!background) {
+      setLoading(true);
+    }
     try {
       const ws = await supabaseRepository.fetchWorkspace();
-      setSbData({
+      const nextSnapshot: WorkspaceStateSnapshot = {
         settings: ws.settings ?? DEFAULT_SETTINGS,
         currentUser: ws.currentUser,
         profiles: ws.profiles,
@@ -177,7 +226,13 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
         pins: ws.pins,
         deletedPins: ws.deletedPins,
         auditLogs: ws.auditLogs,
-      });
+      };
+      setSbData(nextSnapshot);
+      if (ws.currentUser) {
+        saveWorkspaceCache(nextSnapshot);
+      } else {
+        clearWorkspaceCache();
+      }
       if (ws.settings?.theme) {
         setThemeState(ws.settings.theme);
       }
@@ -187,8 +242,20 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   }, [supabaseEnabled]);
 
   useEffect(() => {
+    if (supabaseEnabled) {
+      const cached = loadWorkspaceCache();
+      if (cached && cached.currentUser) {
+        setSbData(cached);
+        if (cached.settings?.theme) {
+          setThemeState(cached.settings.theme);
+        }
+        setLoading(false);
+        void refresh(true);
+        return;
+      }
+    }
     void refresh();
-  }, [refresh]);
+  }, [refresh, supabaseEnabled]);
 
   useEffect(() => {
     if (!supabaseEnabled) {
@@ -352,6 +419,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     }
     const supabase = createClient();
     await supabase.auth.signOut();
+    clearWorkspaceCache();
     await refresh();
   }, [refresh, supabaseEnabled, switchDemoUser]);
 
