@@ -36,8 +36,25 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
 import type { PageCategory, WikiPage } from "@/lib/data/types";
 import { canAccessWiki, isStaff } from "@/lib/permissions";
+import { canDropFolderInto } from "@/lib/folders/folder-tree";
+import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
 
 type ExplorerTab = "folders" | "categories" | "tags";
+
+type DragItem =
+  | { type: "page"; id: string; folderPath: string }
+  | { type: "folder"; path: string };
+
+function isValidDrop(dragItem: DragItem | null, targetFolderPath: string): boolean {
+  if (!dragItem) return false;
+  if (dragItem.type === "page") {
+    return (
+      normalizeFolderPath(dragItem.folderPath) !==
+      normalizeFolderPath(targetFolderPath)
+    );
+  }
+  return canDropFolderInto(dragItem.path, targetFolderPath);
+}
 
 interface FolderNode {
   name: string;
@@ -80,23 +97,70 @@ function FolderTreeBranch({
   node,
   activeSlug,
   depth = 0,
+  dragItem,
+  dropTargetPath,
+  onStartDrag,
+  onEndDrag,
+  onHoverTarget,
+  onDropTarget,
 }: {
   node: FolderNode;
   activeSlug?: string;
   depth?: number;
+  dragItem: DragItem | null;
+  dropTargetPath: string | null;
+  onStartDrag: (item: DragItem) => void;
+  onEndDrag: () => void;
+  onHoverTarget: (path: string | null) => void;
+  onDropTarget: (targetFolderPath: string) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
   const subFolders = Array.from(node.children.values()).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
 
+  const isFolderDragged =
+    dragItem?.type === "folder" && dragItem.path === node.path;
+  const isFolderDropTarget = dropTargetPath === node.path;
+  const canDropHere = isValidDrop(dragItem, node.path);
+
   return (
     <div className="space-y-0.5">
       {depth > 0 && (
         <button
+          type="button"
+          draggable
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", `folder:${node.path}`);
+            onStartDrag({ type: "folder", path: node.path });
+          }}
+          onDragEnd={() => onEndDrag()}
+          onDragOver={(e) => {
+            if (!canDropHere) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            if (dropTargetPath !== node.path) onHoverTarget(node.path);
+          }}
+          onDragLeave={(e) => {
+            e.stopPropagation();
+            if (dropTargetPath === node.path) onHoverTarget(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (canDropHere) onDropTarget(node.path);
+          }}
           onClick={() => setExpanded((v) => !v)}
-          className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          className={`flex w-full cursor-grab items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium transition active:cursor-grabbing ${
+            isFolderDropTarget
+              ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/70"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          } ${isFolderDragged ? "opacity-45" : ""}`}
           style={{ paddingLeft: `${depth * 10 + 6}px` }}
+          title="Arraste para mover esta pasta ou solte itens aqui"
         >
           {expanded ? (
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -116,21 +180,54 @@ function FolderTreeBranch({
               node={child}
               activeSlug={activeSlug}
               depth={depth + 1}
+              dragItem={dragItem}
+              dropTargetPath={dropTargetPath}
+              onStartDrag={onStartDrag}
+              onEndDrag={onEndDrag}
+              onHoverTarget={onHoverTarget}
+              onDropTarget={onDropTarget}
             />
           ))}
 
           {node.pages.map((page) => {
             const isActive = activeSlug === page.slug;
+            const isPageDragged =
+              dragItem?.type === "page" && dragItem.id === page.id;
             return (
               <Link
                 key={page.id}
                 href={`/wiki/${page.slug}`}
-                className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition ${
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", `page:${page.id}`);
+                  onStartDrag({
+                    type: "page",
+                    id: page.id,
+                    folderPath: page.folder_path,
+                  });
+                }}
+                onDragEnd={() => onEndDrag()}
+                onDragOver={(e) => {
+                  if (!canDropHere) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dropTargetPath !== node.path) onHoverTarget(node.path);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (canDropHere) onDropTarget(node.path);
+                }}
+                className={`flex cursor-grab items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition active:cursor-grabbing ${
                   isActive
                     ? "bg-[var(--accent-soft)] font-semibold text-amber-500"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                }`}
+                } ${isPageDragged ? "opacity-45" : ""}`}
                 style={{ paddingLeft: `${(depth + 1) * 10 + 8}px` }}
+                title="Arraste para mover esta página para outra pasta"
               >
                 <span className="truncate">{page.title}</span>
                 {page.is_spoiler && (
@@ -160,6 +257,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     switchDemoUser,
     resetDemo,
     signOut,
+    movePageToFolder,
+    moveFolder,
   } = useWiki();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -168,6 +267,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [initialSearchQuery, setInitialSearchQuery] = useState("");
+  const [dragItem, setDragItem] = useState<DragItem | null>(null);
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [movingTree, setMovingTree] = useState(false);
+
+  const handleDropToFolder = async (targetFolderPath: string) => {
+    const currentDrag = dragItem;
+    setDragItem(null);
+    setDropTargetPath(null);
+    if (!currentDrag || !isValidDrop(currentDrag, targetFolderPath)) return;
+
+    setMovingTree(true);
+    try {
+      if (currentDrag.type === "page") {
+        await movePageToFolder(currentDrag.id, targetFolderPath);
+      } else {
+        await moveFolder(currentDrag.path, targetFolderPath);
+      }
+    } finally {
+      setMovingTree(false);
+    }
+  };
 
   const isPublicAuthRoute =
     pathname === "/login" ||
@@ -451,9 +571,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-3">
+      <div
+        className="flex-1 overflow-y-auto px-2 py-3"
+        onDragOver={(e) => {
+          if (explorerTab !== "folders" || !isValidDrop(dragItem, "/")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (dropTargetPath !== "/") setDropTargetPath("/");
+        }}
+        onDragLeave={() => {
+          if (dropTargetPath === "/") setDropTargetPath(null);
+        }}
+        onDrop={(e) => {
+          if (explorerTab !== "folders" || !isValidDrop(dragItem, "/")) return;
+          e.preventDefault();
+          void handleDropToFolder("/");
+        }}
+      >
         {explorerTab === "folders" && (
-          <FolderTreeBranch node={folderTree} activeSlug={activeSlug} />
+          <div className="space-y-1.5">
+            {movingTree && (
+              <div className="rounded-md bg-amber-500/10 px-2 py-1 text-center text-[11px] font-medium text-amber-400">
+                Movendo...
+              </div>
+            )}
+
+            {dragItem && isValidDrop(dragItem, "/") && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dropTargetPath !== "/") setDropTargetPath("/");
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleDropToFolder("/");
+                }}
+                className={`rounded-md border border-dashed px-2.5 py-1.5 text-center text-[11px] font-medium transition ${
+                  dropTargetPath === "/"
+                    ? "border-amber-500 bg-amber-500/20 text-amber-300"
+                    : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                }`}
+              >
+                Soltar aqui para mover para a Raiz (/)
+              </div>
+            )}
+
+            <FolderTreeBranch
+              node={folderTree}
+              activeSlug={activeSlug}
+              dragItem={dragItem}
+              dropTargetPath={dropTargetPath}
+              onStartDrag={setDragItem}
+              onEndDrag={() => {
+                setDragItem(null);
+                setDropTargetPath(null);
+              }}
+              onHoverTarget={setDropTargetPath}
+              onDropTarget={(target) => {
+                void handleDropToFolder(target);
+              }}
+            />
+          </div>
         )}
 
         {explorerTab === "categories" && (

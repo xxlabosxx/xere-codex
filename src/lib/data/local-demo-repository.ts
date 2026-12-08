@@ -19,6 +19,10 @@ import {
   normalizeFolderPath,
   slugify,
 } from "@/lib/markdown/wikilinks";
+import {
+  computeMovedFolderPath,
+  remapPageFolderPath,
+} from "@/lib/folders/folder-tree";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 import {
   canApproveUsers,
@@ -386,6 +390,99 @@ export const demoActions = {
       pages: nextPages,
       auditLogs: appendAudit(state, user!.id, "page.restored", "page", pageId, {
         title: existing.title,
+      }),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  movePageToFolder(
+    state: LocalStoreState,
+    pageId: string,
+    targetFolderPath: string
+  ): LocalStoreState {
+    const user = getCurrentUser(state);
+    const existing = state.pages.find((p) => p.id === pageId);
+    if (!existing) throw new Error("Página não encontrada.");
+    const allowedUsers = state.spoilerAccess
+      .filter((s) => s.page_id === pageId)
+      .map((s) => s.user_id);
+    if (!canEditPage(user, existing, allowedUsers)) {
+      throw new Error("Você não tem permissão para mover esta página.");
+    }
+
+    const normalized = normalizeFolderPath(targetFolderPath);
+    if (normalizeFolderPath(existing.folder_path) === normalized) return state;
+
+    const now = new Date().toISOString();
+    const nextPages = state.pages.map((p) =>
+      p.id === pageId
+        ? { ...p, folder_path: normalized, updated_by: user!.id, updated_at: now }
+        : p
+    );
+    const nextState: LocalStoreState = {
+      ...state,
+      pages: nextPages,
+      auditLogs: appendAudit(state, user!.id, "page.updated", "page", pageId, {
+        title: existing.title,
+        folder_path: normalized,
+      }),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  moveFolder(
+    state: LocalStoreState,
+    sourceFolderPath: string,
+    targetParentPath: string
+  ): LocalStoreState {
+    const user = getCurrentUser(state);
+    if (!user || user.status !== "active") {
+      throw new Error("Você não tem permissão para mover pastas.");
+    }
+
+    const newFolderPath = computeMovedFolderPath(
+      sourceFolderPath,
+      targetParentPath
+    );
+    if (!newFolderPath) return state;
+
+    const now = new Date().toISOString();
+    let movedCount = 0;
+
+    const nextPages = state.pages.map((p) => {
+      if (p.deleted_at !== null) return p;
+      const nextPath = remapPageFolderPath(
+        p.folder_path,
+        sourceFolderPath,
+        newFolderPath
+      );
+      if (!nextPath) return p;
+
+      const allowedUsers = state.spoilerAccess
+        .filter((s) => s.page_id === p.id)
+        .map((s) => s.user_id);
+      if (!canEditPage(user, p, allowedUsers)) return p;
+
+      movedCount += 1;
+      return {
+        ...p,
+        folder_path: nextPath,
+        updated_by: user.id,
+        updated_at: now,
+      };
+    });
+
+    if (movedCount === 0) return state;
+
+    const nextState: LocalStoreState = {
+      ...state,
+      pages: nextPages,
+      auditLogs: appendAudit(state, user.id, "page.updated", "page", null, {
+        moved_folder: sourceFolderPath,
+        to: newFolderPath,
+        count: movedCount,
       }),
     };
     saveDemoStore(nextState);

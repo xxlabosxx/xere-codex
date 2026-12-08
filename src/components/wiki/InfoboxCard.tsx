@@ -1,11 +1,13 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { MapPin, ShieldAlert } from "lucide-react";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { Check, Link2, MapPin, Plus, Search, ShieldAlert, X } from "lucide-react";
+import { PAGE_CATEGORIES, PIN_TYPES } from "@/lib/data/infobox-templates";
 import type { MapPin as MapPinType, WikiPage } from "@/lib/data/types";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
+import { useWiki } from "@/components/providers/WikiProvider";
+import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
 
 interface InfoboxCardProps {
   page: WikiPage;
@@ -14,6 +16,11 @@ interface InfoboxCardProps {
 }
 
 export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
+  const { pins, updatePin } = useWiki();
+  const [pinPickerOpen, setPinPickerOpen] = useState(false);
+  const [pinSearch, setPinSearch] = useState("");
+  const [linkingPinId, setLinkingPinId] = useState<string | null>(null);
+
   const meta = PAGE_CATEGORIES[page.category];
   const entries = meta.fields
     .map((f) => ({
@@ -27,6 +34,39 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
   const customFields = Array.isArray(page.infobox_data?.custom_fields)
     ? page.infobox_data.custom_fields.filter((c) => c.label.trim() && c.value.trim())
     : [];
+
+  const pagesById = useMemo(
+    () => new Map(pages.map((p) => [p.id, p])),
+    [pages]
+  );
+
+  const availablePins = useMemo(() => {
+    const normQ = normalizeTagSearch(pinSearch);
+    return [...pins]
+      .filter((pin) => {
+        if (!normQ) return true;
+        const linkedTitle = pin.page_id ? pagesById.get(pin.page_id)?.title ?? "" : "";
+        return normalizeTagSearch(`${pin.label} ${linkedTitle}`).includes(normQ);
+      })
+      .sort((a, b) => {
+        // Prioriza pins ainda sem vínculo com nenhuma página
+        const aUnlinked = a.page_id ? 1 : 0;
+        const bUnlinked = b.page_id ? 1 : 0;
+        if (aUnlinked !== bUnlinked) return aUnlinked - bUnlinked;
+        return a.label.localeCompare(b.label, "pt-BR");
+      });
+  }, [pins, pinSearch, pagesById]);
+
+  const handleLinkExistingPin = async (pin: MapPinType) => {
+    setLinkingPinId(pin.id);
+    try {
+      await updatePin(pin.id, { page_id: page.id });
+      setPinPickerOpen(false);
+      setPinSearch("");
+    } finally {
+      setLinkingPinId(null);
+    }
+  };
 
   return (
     <aside
@@ -127,14 +167,126 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
             className="border-t p-3"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            <Link
-              href={`/map?createForPage=${page.id}`}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-amber-400"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              <MapPin className="h-3.5 w-3.5 text-amber-500" />
-              Marcar este local no Mapa
-            </Link>
+            {!pinPickerOpen ? (
+              <button
+                type="button"
+                onClick={() => setPinPickerOpen(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-amber-400"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <MapPin className="h-3.5 w-3.5 text-amber-500" />
+                Marcar este local no Mapa
+              </button>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Vincular ao Mapa
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinPickerOpen(false);
+                      setPinSearch("");
+                    }}
+                    className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    aria-label="Fechar seleção de pin"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <Link
+                  href={`/map?createForPage=${page.id}`}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-amber-500"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Criar novo pin no Mapa
+                </Link>
+
+                {pins.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Ou selecione um pin já existente:
+                    </div>
+                    <div
+                      className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    >
+                      <Search className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                      <input
+                        value={pinSearch}
+                        onChange={(e) => setPinSearch(e.target.value)}
+                        placeholder="Filtrar pins existentes..."
+                        className="w-full bg-transparent text-xs outline-none"
+                      />
+                    </div>
+
+                    <div
+                      className="max-h-40 space-y-1 overflow-y-auto rounded-lg border p-1"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    >
+                      {availablePins.length === 0 ? (
+                        <div className="px-2 py-2 text-center text-[11px] text-[var(--text-muted)]">
+                          Nenhum pin encontrado.
+                        </div>
+                      ) : (
+                        availablePins.map((pin) => {
+                          const currentLinked = pin.page_id
+                            ? pagesById.get(pin.page_id)
+                            : null;
+                          const isSaving = linkingPinId === pin.id;
+                          return (
+                            <button
+                              key={pin.id}
+                              type="button"
+                              disabled={Boolean(linkingPinId)}
+                              onClick={() => handleLinkExistingPin(pin)}
+                              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span
+                                  className="shrink-0 text-xs"
+                                  style={{ color: pin.color }}
+                                >
+                                  {PIN_TYPES[pin.pin_type].symbol}
+                                </span>
+                                <span className="truncate font-medium">
+                                  {pin.label}
+                                </span>
+                              </span>
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                                {isSaving ? (
+                                  "..."
+                                ) : currentLinked ? (
+                                  <>
+                                    <Link2 className="h-2.5 w-2.5 text-amber-400" />
+                                    <span className="max-w-[75px] truncate">
+                                      {currentLinked.title}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                    <span>Livre</span>
+                                  </>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )
       )}

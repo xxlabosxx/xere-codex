@@ -20,6 +20,10 @@ import {
   normalizeFolderPath,
   slugify,
 } from "@/lib/markdown/wikilinks";
+import {
+  computeMovedFolderPath,
+  remapPageFolderPath,
+} from "@/lib/folders/folder-tree";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 
 async function syncLinksForPage(
@@ -356,6 +360,80 @@ export const supabaseRepository = {
       .eq("id", pageId);
     if (error) throw new Error(error.message);
     await logAudit(actorId, "page.restored", "page", pageId, { title });
+  },
+
+  async movePageToFolder(
+    actorId: string,
+    pageId: string,
+    targetFolderPath: string,
+    title?: string
+  ) {
+    const supabase = createClient();
+    const normalized = normalizeFolderPath(targetFolderPath);
+    const { error } = await supabase
+      .from("pages")
+      .update({
+        folder_path: normalized,
+        updated_by: actorId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", pageId);
+    if (error) throw new Error(error.message);
+    await logAudit(actorId, "page.updated", "page", pageId, {
+      title,
+      folder_path: normalized,
+    });
+  },
+
+  async moveFolder(
+    actorId: string,
+    sourceFolderPath: string,
+    targetParentPath: string,
+    allPages: WikiPage[]
+  ): Promise<number> {
+    const newFolderPath = computeMovedFolderPath(
+      sourceFolderPath,
+      targetParentPath
+    );
+    if (!newFolderPath) return 0;
+
+    const updates = allPages
+      .map((p) => {
+        const nextPath = remapPageFolderPath(
+          p.folder_path,
+          sourceFolderPath,
+          newFolderPath
+        );
+        return nextPath ? { page: p, nextPath } : null;
+      })
+      .filter((x): x is { page: WikiPage; nextPath: string } => x !== null);
+
+    if (updates.length === 0) return 0;
+
+    const supabase = createClient();
+    const now = new Date().toISOString();
+
+    await Promise.all(
+      updates.map(async ({ page, nextPath }) => {
+        const { error } = await supabase
+          .from("pages")
+          .update({
+            folder_path: nextPath,
+            updated_by: actorId,
+            updated_at: now,
+          })
+          .eq("id", page.id);
+        if (error) throw new Error(error.message);
+      })
+    );
+
+    await logAudit(actorId, "page.updated", "page", null, {
+      moved_folder: sourceFolderPath,
+      to: newFolderPath,
+      count: updates.length,
+    });
+
+    return updates.length;
   },
 
   async setSpoilerAccess(actorId: string, pageId: string, userIds: string[]) {

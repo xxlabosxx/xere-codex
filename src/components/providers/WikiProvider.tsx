@@ -70,6 +70,8 @@ export interface WikiContextValue {
   updatePage: (pageId: string, input: PageInput) => Promise<WikiPage>;
   softDeletePage: (pageId: string) => Promise<void>;
   restorePage: (pageId: string) => Promise<void>;
+  movePageToFolder: (pageId: string, targetFolderPath: string) => Promise<void>;
+  moveFolder: (sourceFolderPath: string, targetParentPath: string) => Promise<void>;
   revertPageToRevision: (pageId: string, revision: PageRevision) => Promise<WikiPage>;
   setSpoilerAccess: (pageId: string, userIds: string[]) => Promise<void>;
   // Maps & Pins
@@ -423,6 +425,43 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     [currentUser, deletedPages, demoState, refresh, supabaseEnabled]
   );
 
+  const movePageToFolder = useCallback(
+    async (pageId: string, targetFolderPath: string) => {
+      if (!supabaseEnabled) {
+        setDemoState(demoActions.movePageToFolder(demoState, pageId, targetFolderPath));
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      const target = pages.find((p) => p.id === pageId);
+      await supabaseRepository.movePageToFolder(
+        currentUser.id,
+        pageId,
+        targetFolderPath,
+        target?.title
+      );
+      await refresh();
+    },
+    [currentUser, demoState, pages, refresh, supabaseEnabled]
+  );
+
+  const moveFolder = useCallback(
+    async (sourceFolderPath: string, targetParentPath: string) => {
+      if (!supabaseEnabled) {
+        setDemoState(demoActions.moveFolder(demoState, sourceFolderPath, targetParentPath));
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      await supabaseRepository.moveFolder(
+        currentUser.id,
+        sourceFolderPath,
+        targetParentPath,
+        pages
+      );
+      await refresh();
+    },
+    [currentUser, demoState, pages, refresh, supabaseEnabled]
+  );
+
   const revertPageToRevision = useCallback(
     async (pageId: string, revision: PageRevision) => {
       if (!supabaseEnabled) {
@@ -707,6 +746,8 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     updatePage,
     softDeletePage,
     restorePage,
+    movePageToFolder,
+    moveFolder,
     revertPageToRevision,
     setSpoilerAccess,
     uploadImageAsset,

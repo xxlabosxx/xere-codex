@@ -8,7 +8,10 @@ import {
   Crosshair,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Hash,
+  Link2,
   MapPin as MapPinIcon,
   Maximize2,
   Plus,
@@ -71,6 +74,7 @@ function MapPageContent() {
   const [filterType, setFilterType] = useState<PinType | "all">("all");
   const [selectedPinId, setSelectedPinId] = useState<string | null>(queryPinId);
   const [addingPinMode, setAddingPinMode] = useState(Boolean(createForPageId));
+  const [hidePins, setHidePins] = useState(false);
   const [fitTrigger, setFitTrigger] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -265,7 +269,7 @@ function MapPageContent() {
   };
 
   return (
-    <div className="relative h-[calc(100vh-3.5rem)] w-full overflow-hidden">
+    <div className="relative isolate z-0 h-[calc(100vh-3.5rem)] w-full overflow-hidden">
       {/* HUD Superior Flutuante */}
       <div className="pointer-events-none absolute left-3 right-3 top-3 z-[450] flex flex-wrap items-center justify-between gap-2">
         <div
@@ -441,7 +445,7 @@ function MapPageContent() {
             <Crosshair className="h-4 w-4 animate-pulse text-emerald-400" />
             <span>
               {preselectedPage
-                ? `Clique no mapa para marcar: ${preselectedPage.title}`
+                ? `Clique no mapa para criar um pin ou clique em um pin existente para vincular: ${preselectedPage.title}`
                 : "Clique em qualquer ponto do mapa para posicionar o novo pin"}
             </span>
             <button
@@ -457,7 +461,7 @@ function MapPageContent() {
 
       {/* Toast discreto */}
       {toastMessage && (
-        <div className="pointer-events-none absolute bottom-5 right-5 z-[460] rounded-xl border border-emerald-500/40 bg-emerald-950/90 px-4 py-2 text-xs font-medium text-emerald-200 shadow-xl">
+        <div className="pointer-events-none absolute bottom-16 right-4 z-[460] rounded-xl border border-emerald-500/40 bg-emerald-950/90 px-4 py-2 text-xs font-medium text-emerald-200 shadow-xl">
           {toastMessage}
         </div>
       )}
@@ -466,11 +470,16 @@ function MapPageContent() {
       {primaryMap ? (
         <InteractiveMapCanvas
           map={primaryMap}
-          pins={filteredPins}
-          selectedPinId={selectedPinId}
+          pins={hidePins ? [] : filteredPins}
+          selectedPinId={hidePins ? null : selectedPinId}
           addingPinMode={addingPinMode}
           fitTrigger={fitTrigger}
-          onSelectPin={(pin) => setSelectedPinId(pin.id)}
+          onSelectPin={(pin) => {
+            setSelectedPinId(pin.id);
+            if (addingPinMode && preselectedPage) {
+              setAddingPinMode(false);
+            }
+          }}
           onPickCoordinate={handlePickCoordinate}
         />
       ) : (
@@ -483,8 +492,49 @@ function MapPageContent() {
         </div>
       )}
 
+      {/* Botão flutuante no canto inferior direito para ocultar/mostrar pins */}
+      {primaryMap && (
+        <button
+          type="button"
+          onClick={() => {
+            setHidePins((prev) => {
+              const next = !prev;
+              if (next) setSelectedPinId(null);
+              return next;
+            });
+          }}
+          className={`absolute bottom-4 right-4 z-[450] inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium shadow-xl backdrop-blur-md transition ${
+            hidePins
+              ? "border-amber-500/50 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          }`}
+          style={
+            hidePins
+              ? undefined
+              : {
+                  backgroundColor:
+                    "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
+                  borderColor: "var(--border-subtle)",
+                }
+          }
+          title={hidePins ? "Mostrar pins no mapa" : "Ocultar todos os pins do mapa"}
+        >
+          {hidePins ? (
+            <>
+              <Eye className="h-3.5 w-3.5" />
+              Mostrar Pins
+            </>
+          ) : (
+            <>
+              <EyeOff className="h-3.5 w-3.5" />
+              Ocultar Pins
+            </>
+          )}
+        </button>
+      )}
+
       {/* Card Flutuante do Pin Selecionado */}
-      {selectedPin && (
+      {selectedPin && !hidePins && (
         <div
           className="absolute bottom-4 left-4 right-4 z-[450] max-w-md rounded-2xl border p-4 shadow-2xl backdrop-blur-md sm:right-auto sm:w-96"
           style={{
@@ -565,6 +615,22 @@ function MapPageContent() {
                 </div>
               )}
             </div>
+          )}
+
+          {preselectedPage && selectedPin.page_id !== preselectedPage.id && (
+            <button
+              type="button"
+              onClick={async () => {
+                await updatePin(selectedPin.id, { page_id: preselectedPage.id });
+                showToast(
+                  `Pin "${selectedPin.label}" vinculado a "${preselectedPage.title}".`
+                );
+              }}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Vincular este pin a &ldquo;{preselectedPage.title}&rdquo;
+            </button>
           )}
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
