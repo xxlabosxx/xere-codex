@@ -5,7 +5,8 @@ import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { WikiPage } from "@/lib/data/types";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
+import { useWiki } from "@/components/providers/WikiProvider";
 import { slugify } from "@/lib/markdown/wikilinks";
 import { AlertTriangle, Info, Lightbulb, Sparkles } from "lucide-react";
 
@@ -44,6 +45,7 @@ function WikiInternalLink({
   children: React.ReactNode;
   pagesByLookup: Map<string, WikiPage>;
 }) {
+  const { getCategory } = useWiki();
   const [hovered, setHovered] = useState(false);
   const targetPage =
     pagesByLookup.get(targetTitle.toLowerCase()) ??
@@ -62,7 +64,7 @@ function WikiInternalLink({
     );
   }
 
-  const cat = PAGE_CATEGORIES[targetPage.category];
+  const cat = getCategory(targetPage.category);
 
   return (
     <span
@@ -89,7 +91,10 @@ function WikiInternalLink({
             <span className="font-display text-sm font-bold text-[var(--text-primary)]">
               {targetPage.title}
             </span>
-            <span className={`rounded border px-1.5 py-0.5 text-[10px] ${cat.badgeClass}`}>
+            <span
+              className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+              style={getCategoryBadgeStyle(cat.color)}
+            >
               {cat.label}
             </span>
           </span>

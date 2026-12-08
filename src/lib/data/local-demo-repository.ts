@@ -2,6 +2,7 @@ import { createDemoSeed, type LocalStoreState } from "@/lib/data/demo-seed";
 import type {
   AuditEntityType,
   AuditLog,
+  CategoryInput,
   MapPin,
   PageInput,
   PageLink,
@@ -10,10 +11,17 @@ import type {
   UserProfile,
   UserRole,
   UserStatus,
+  WikiCategory,
   WikiMap,
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
+import {
+  buildCategoryFromInput,
+  DEFAULT_CATEGORIES,
+  makeUniqueCategoryId,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
 import {
   extractAllPageWikilinks,
   normalizeFolderPath,
@@ -28,9 +36,11 @@ import {
   canApproveUsers,
   canAssignRoles,
   canCreateSpoiler,
+  canDeleteCategory,
   canDeleteEntity,
   canEditPage,
   canImportObsidian,
+  canManageCategories,
   canManageSettings,
   canReadPage,
   canReadPin,
@@ -58,7 +68,11 @@ export function loadDemoStore(): LocalStoreState {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
-    return JSON.parse(raw) as LocalStoreState;
+    const parsed = JSON.parse(raw) as LocalStoreState;
+    if (!Array.isArray(parsed.categories)) {
+      parsed.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c, fields: [...c.fields] }));
+    }
+    return parsed;
   } catch {
     return createDemoSeed();
   }
@@ -933,6 +947,112 @@ export const demoActions = {
       ...state,
       profiles: [...state.profiles, newUser],
       currentUserId: id,
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  createCategory(
+    state: LocalStoreState,
+    input: CategoryInput
+  ): { state: LocalStoreState; category: WikiCategory } {
+    const actor = getCurrentUser(state);
+    if (!canManageCategories(actor)) {
+      throw new Error("Apenas membros ativos podem criar categorias.");
+    }
+    const current = Array.isArray(state.categories)
+      ? state.categories
+      : DEFAULT_CATEGORIES;
+    const id = makeUniqueCategoryId(
+      input.label,
+      current.map((c) => c.id)
+    );
+    const maxOrder = current.reduce((m, c) => Math.max(m, c.order), -1);
+    const category = buildCategoryFromInput(id, input, maxOrder + 1);
+    const nextCategories = [...current, category];
+    const nextState: LocalStoreState = {
+      ...state,
+      categories: nextCategories,
+      auditLogs: appendAudit(state, actor!.id, "category.created", "settings", null, {
+        label: category.label,
+        category_id: category.id,
+      }),
+    };
+    saveDemoStore(nextState);
+    return { state: nextState, category };
+  },
+
+  updateCategory(
+    state: LocalStoreState,
+    categoryId: string,
+    input: CategoryInput
+  ): { state: LocalStoreState; category: WikiCategory } {
+    const actor = getCurrentUser(state);
+    if (!canManageCategories(actor)) {
+      throw new Error("Apenas membros ativos podem editar categorias.");
+    }
+    if (categoryId === UNCATEGORIZED_ID) {
+      throw new Error("A categoria 'Sem categoria' não pode ser alterada.");
+    }
+    const current = Array.isArray(state.categories)
+      ? state.categories
+      : DEFAULT_CATEGORIES;
+    const existing = current.find((c) => c.id === categoryId);
+    if (!existing) {
+      throw new Error("Categoria não encontrada.");
+    }
+    const updated = buildCategoryFromInput(categoryId, input, existing.order);
+    const nextCategories = current.map((c) => (c.id === categoryId ? updated : c));
+    const nextState: LocalStoreState = {
+      ...state,
+      categories: nextCategories,
+      auditLogs: appendAudit(state, actor!.id, "category.updated", "settings", null, {
+        label: updated.label,
+        category_id: updated.id,
+      }),
+    };
+    saveDemoStore(nextState);
+    return { state: nextState, category: updated };
+  },
+
+  deleteCategory(state: LocalStoreState, categoryId: string): LocalStoreState {
+    const actor = getCurrentUser(state);
+    if (!canDeleteCategory(actor)) {
+      throw new Error("Apenas Mestres e Administradores podem excluir categorias.");
+    }
+    if (categoryId === UNCATEGORIZED_ID) {
+      throw new Error("A categoria 'Sem categoria' não pode ser excluída.");
+    }
+    const current = Array.isArray(state.categories)
+      ? state.categories
+      : DEFAULT_CATEGORIES;
+    const target = current.find((c) => c.id === categoryId);
+    if (!target) {
+      throw new Error("Categoria não encontrada.");
+    }
+
+    const now = new Date().toISOString();
+    let reassignedCount = 0;
+    const nextPages = state.pages.map((p) => {
+      if (p.category !== categoryId) return p;
+      reassignedCount += 1;
+      return {
+        ...p,
+        category: UNCATEGORIZED_ID,
+        updated_at: now,
+      };
+    });
+
+    const nextCategories = current.filter((c) => c.id !== categoryId);
+    const nextState: LocalStoreState = {
+      ...state,
+      categories: nextCategories,
+      pages: nextPages,
+      auditLogs: appendAudit(state, actor!.id, "category.deleted", "settings", null, {
+        label: target.label,
+        category_id: categoryId,
+        reassigned_to_uncategorized: reassignedCount,
+      }),
     };
     saveDemoStore(nextState);
     return nextState;

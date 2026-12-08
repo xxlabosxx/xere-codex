@@ -10,7 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import {
   extractMarkdownFilesFromZip,
   parseObsidianMarkdown,
@@ -20,7 +20,7 @@ import { canImportObsidian } from "@/lib/permissions";
 import { slugify } from "@/lib/markdown/wikilinks";
 
 export default function ObsidianImportPage() {
-  const { currentUser, pages, importObsidianBatch } = useWiki();
+  const { currentUser, pages, importObsidianBatch, getCategory } = useWiki();
   const allowed = canImportObsidian(currentUser);
 
   const [parsedFiles, setParsedFiles] = useState<ParsedObsidianFile[]>([]);
@@ -233,7 +233,7 @@ export default function ObsidianImportPage() {
                 {parsedFiles.map((item) => {
                   const slug = item.input.slug || slugify(item.input.title);
                   const exists = existingSlugs.has(slug);
-                  const cat = PAGE_CATEGORIES[item.input.category];
+                  const cat = getCategory(item.input.category);
                   return (
                     <tr key={item.sourcePath}>
                       <td className="px-3 py-2 font-medium">
@@ -249,7 +249,10 @@ export default function ObsidianImportPage() {
                         </span>
                       </td>
                       <td className="px-3 py-2">
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] ${cat.badgeClass}`}>
+                        <span
+                          className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={getCategoryBadgeStyle(cat.color)}
+                        >
                           {cat.label}
                         </span>
                       </td>

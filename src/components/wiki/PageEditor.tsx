@@ -19,7 +19,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import {
+  UNCATEGORIZED_CATEGORY,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
 import type {
   CustomInfoboxField,
   InfoboxData,
@@ -27,8 +30,12 @@ import type {
   PageInput,
   WikiPage,
 } from "@/lib/data/types";
-import { canCreateSpoiler } from "@/lib/permissions";
-import { extractInlineTags } from "@/lib/markdown/wikilinks";
+import { canCreateSpoiler, canManageCategories } from "@/lib/permissions";
+import { CategoryFormModal } from "@/components/wiki/CategoryManagerModal";
+import {
+  extractInlineTags,
+  normalizeFolderPath,
+} from "@/lib/markdown/wikilinks";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
 import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
 import {
@@ -49,6 +56,7 @@ import {
 interface PageEditorProps {
   existingPage?: WikiPage;
   initialTitle?: string;
+  initialFolder?: string;
 }
 
 interface EditorDraft {
@@ -70,25 +78,36 @@ function getDraftStorageKey(pageId?: string): string {
   return `wiki_editor_draft_v1:${pageId ?? "new"}`;
 }
 
-export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps) {
+export function PageEditor({
+  existingPage,
+  initialTitle = "",
+  initialFolder = "/",
+}: PageEditorProps) {
   const router = useRouter();
   const {
     currentUser,
+    categories,
+    getCategory,
     pages,
     createPage,
     updatePage,
     uploadImageAsset,
+    createCategory,
   } = useWiki();
 
   const canSpoiler = canCreateSpoiler(currentUser);
+  const allowCreateCategory = canManageCategories(currentUser);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tagsInputRef = useRef<HTMLInputElement | null>(null);
 
   const [title, setTitle] = useState(existingPage?.title ?? initialTitle);
-  const [folderPath, setFolderPath] = useState(existingPage?.folder_path ?? "/");
-  const [category, setCategory] = useState<PageCategory>(
-    existingPage?.category ?? "location"
+  const [folderPath, setFolderPath] = useState(
+    existingPage?.folder_path ?? normalizeFolderPath(initialFolder)
   );
+  const [category, setCategory] = useState<PageCategory>(
+    existingPage?.category ?? categories[0]?.id ?? UNCATEGORIZED_ID
+  );
+  const [newCategoryModalOpen, setNewCategoryModalOpen] = useState(false);
   const [summary, setSummary] = useState(existingPage?.summary ?? "");
   const [coverImageUrl, setCoverImageUrl] = useState(
     existingPage?.cover_image_url ?? ""
@@ -127,7 +146,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
         const draft = JSON.parse(raw) as Partial<EditorDraft>;
         if (typeof draft.title === "string") setTitle(draft.title);
         if (typeof draft.folderPath === "string") setFolderPath(draft.folderPath);
-        if (draft.category && draft.category in PAGE_CATEGORIES) {
+        if (typeof draft.category === "string" && draft.category.trim()) {
           setCategory(draft.category);
         }
         if (typeof draft.summary === "string") setSummary(draft.summary);
@@ -200,8 +219,10 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
       window.localStorage.removeItem(draftKey);
     }
     setTitle(existingPage?.title ?? initialTitle);
-    setFolderPath(existingPage?.folder_path ?? "/");
-    setCategory(existingPage?.category ?? "location");
+    setFolderPath(
+      existingPage?.folder_path ?? normalizeFolderPath(initialFolder)
+    );
+    setCategory(existingPage?.category ?? categories[0]?.id ?? UNCATEGORIZED_ID);
     setSummary(existingPage?.summary ?? "");
     setCoverImageUrl(existingPage?.cover_image_url ?? "");
     setTagsRaw((existingPage?.tags ?? []).join(", "));
@@ -342,7 +363,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
     []
   );
 
-  const categoryMeta = PAGE_CATEGORIES[category];
+  const categoryMeta = getCategory(category);
 
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
@@ -577,6 +598,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="mx-auto max-w-7xl space-y-6 p-4 lg:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -659,23 +681,43 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
-            Categoria / Infobox
-          </label>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="block text-xs font-semibold text-[var(--text-muted)]">
+              Categoria / Infobox
+            </label>
+            {allowCreateCategory && (
+              <button
+                type="button"
+                onClick={() => setNewCategoryModalOpen(true)}
+                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-amber-400 hover:underline"
+                title="Criar nova categoria"
+              >
+                <Plus className="h-3 w-3" />
+                Nova
+              </button>
+            )}
+          </div>
           <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as PageCategory)}
+            value={
+              categories.some((c) => c.id === category)
+                ? category
+                : UNCATEGORIZED_ID
+            }
+            onChange={(e) => setCategory(e.target.value)}
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => (
-              <option key={catId} value={catId}>
-                {PAGE_CATEGORIES[catId].label}
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
               </option>
             ))}
+            <option value={UNCATEGORIZED_ID}>
+              {UNCATEGORIZED_CATEGORY.label}
+            </option>
           </select>
         </div>
 
@@ -952,7 +994,7 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
                       >
                         <span className="truncate font-medium">{match.title}</span>
                         <span className="text-[10px] text-[var(--text-muted)]">
-                          {PAGE_CATEGORIES[match.category].label}
+                          {getCategory(match.category).label}
                         </span>
                       </button>
                     ))}
@@ -1134,5 +1176,16 @@ export function PageEditor({ existingPage, initialTitle = "" }: PageEditorProps)
         </div>
       </div>
     </form>
+
+    <CategoryFormModal
+      open={newCategoryModalOpen}
+      editingCategory={null}
+      onClose={() => setNewCategoryModalOpen(false)}
+      onSave={async (input) => {
+        const created = await createCategory(input);
+        setCategory(created.id);
+      }}
+    />
+    </>
   );
 }

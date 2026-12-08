@@ -5,7 +5,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ExternalLink, Maximize2, Network, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import {
+  getCategoryBadgeStyle,
+  UNCATEGORIZED_CATEGORY,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
 import type { PageCategory } from "@/lib/data/types";
 import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
 import {
@@ -34,7 +38,7 @@ const KnowledgeGraphCanvas = dynamic(
 );
 
 export default function GraphPage() {
-  const { pages, links } = useWiki();
+  const { pages, links, categories, getCategory } = useWiki();
   const [filterCat, setFilterCat] = useState<PageCategory | "all">("all");
   const [search, setSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -78,12 +82,33 @@ export default function GraphPage() {
     }
   };
 
+  const activeCategoryIds = useMemo(
+    () => new Set(categories.map((c) => c.id)),
+    [categories]
+  );
+
+  const hasUncategorizedPages = useMemo(
+    () => pages.some((p) => !activeCategoryIds.has(p.category)),
+    [activeCategoryIds, pages]
+  );
+
+  const filterableCategories = useMemo(
+    () =>
+      hasUncategorizedPages || filterCat === UNCATEGORIZED_ID
+        ? [...categories, UNCATEGORIZED_CATEGORY]
+        : categories,
+    [categories, filterCat, hasUncategorizedPages]
+  );
+
   const { graphNodes, graphLinks } = useMemo(() => {
     const rawQ = search.trim();
     const isTagOnly = rawQ.startsWith("#");
     const normQ = normalizeTagSearch(rawQ);
     const filteredPages = pages.filter((p) => {
-      if (filterCat !== "all" && p.category !== filterCat) return false;
+      const effectiveCat = activeCategoryIds.has(p.category)
+        ? p.category
+        : UNCATEGORIZED_ID;
+      if (filterCat !== "all" && effectiveCat !== filterCat) return false;
       if (normQ) {
         if (isTagOnly) {
           const hasTag = p.tags.some((t) => normalizeTagSearch(t).includes(normQ));
@@ -118,12 +143,12 @@ export default function GraphPage() {
       slug: p.slug,
       title: p.title,
       category: p.category,
-      color: PAGE_CATEGORIES[p.category].color,
+      color: getCategory(p.category).color,
       degree: degreeCount.get(p.id) ?? 0,
     }));
 
     return { graphNodes: nodes, graphLinks: validLinks };
-  }, [filterCat, links, pages, search]);
+  }, [activeCategoryIds, filterCat, getCategory, links, pages, search]);
 
   const selectedPage = useMemo(
     () => (selectedNode ? pages.find((p) => p.id === selectedNode.id) ?? null : null),
@@ -188,29 +213,29 @@ export default function GraphPage() {
             }}
           >
             <option value="all">Todas categorias</option>
-            {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => (
-              <option key={catId} value={catId}>
-                {PAGE_CATEGORIES[catId].label}
+            {filterableCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
               </option>
             ))}
           </select>
         </div>
 
-        {/* Legenda */}
+        {/* Legenda responsiva */}
         <div
-          className="pointer-events-auto hidden flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-[11px] backdrop-blur-md lg:flex"
+          className="pointer-events-auto hidden max-w-2xl flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2 text-[11px] backdrop-blur-md lg:flex"
           style={{
             backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
             borderColor: "var(--border-subtle)",
           }}
         >
-          {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => (
-            <span key={catId} className="inline-flex items-center gap-1.5">
+          {filterableCategories.map((cat) => (
+            <span key={cat.id} className="inline-flex items-center gap-1.5">
               <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: PAGE_CATEGORIES[catId].color }}
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: cat.color }}
               />
-              {PAGE_CATEGORIES[catId].label}
+              <span className="truncate max-w-[130px]">{cat.label}</span>
             </span>
           ))}
         </div>
@@ -269,11 +294,10 @@ export default function GraphPage() {
           }}
         >
           <span
-            className={`inline-block rounded border px-2 py-0.5 text-[10px] font-semibold ${
-              PAGE_CATEGORIES[selectedPage.category].badgeClass
-            }`}
+            className="inline-block rounded border px-2 py-0.5 text-[10px] font-semibold"
+            style={getCategoryBadgeStyle(getCategory(selectedPage.category).color)}
           >
-            {PAGE_CATEGORIES[selectedPage.category].label}
+            {getCategory(selectedPage.category).label}
           </span>
           <h3 className="font-display mt-1.5 text-lg font-bold">
             {selectedPage.title}

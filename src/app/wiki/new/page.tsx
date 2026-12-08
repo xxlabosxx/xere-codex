@@ -7,7 +7,8 @@ import { PageEditor } from "@/components/wiki/PageEditor";
 function NewPageContent() {
   const searchParams = useSearchParams();
   const initialTitle = searchParams.get("title") ?? "";
-  return <PageEditor initialTitle={initialTitle} />;
+  const initialFolder = searchParams.get("folder") ?? "/";
+  return <PageEditor initialTitle={initialTitle} initialFolder={initialFolder} />;
 }
 
 export default function NewWikiPage() {

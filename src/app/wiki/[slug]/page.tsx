@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import { InfoboxCard } from "@/components/wiki/InfoboxCard";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
@@ -33,6 +33,7 @@ export default function WikiArticlePage({
   const router = useRouter();
   const {
     currentUser,
+    getCategory,
     profiles,
     pages,
     links,
@@ -108,7 +109,7 @@ export default function WikiArticlePage({
     );
   }
 
-  const cat = PAGE_CATEGORIES[page.category];
+  const cat = getCategory(page.category);
   const allowedIdsForPage = spoilerAccess
     .filter((s) => s.page_id === page.id)
     .map((s) => s.user_id);
@@ -177,7 +178,10 @@ export default function WikiArticlePage({
               {page.folder_path}
             </span>
             <span>/</span>
-            <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${cat.badgeClass}`}>
+            <span
+              className="rounded border px-2 py-0.5 text-[11px] font-semibold"
+              style={getCategoryBadgeStyle(cat.color)}
+            >
               {cat.label}
             </span>
           </div>

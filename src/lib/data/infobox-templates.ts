@@ -1,29 +1,61 @@
-import type { InfoboxData, PageCategory, PinType } from "@/lib/data/types";
+import type React from "react";
+import type {
+  CategoryFieldSchema,
+  CategoryInput,
+  PinType,
+  WikiCategory,
+} from "@/lib/data/types";
+import { slugify } from "@/lib/markdown/wikilinks";
 
-export interface InfoboxFieldSchema {
-  key: keyof InfoboxData & string;
-  label: string;
-  placeholder: string;
+export type InfoboxFieldSchema = CategoryFieldSchema;
+export type CategoryMeta = WikiCategory;
+
+export const UNCATEGORIZED_ID = "uncategorized";
+
+export const UNCATEGORIZED_CATEGORY: WikiCategory = {
+  id: UNCATEGORIZED_ID,
+  label: "Sem categoria",
+  pluralLabel: "Sem categoria",
+  titlePlaceholder: "Título da página",
+  color: "#64748b",
+  badgeClass: "border",
+  fields: [],
+  order: 9999,
+};
+
+export const CATEGORY_COLOR_PRESETS = [
+  "#d97706", // Âmbar
+  "#38bdf8", // Céu
+  "#a855f7", // Roxo
+  "#ef4444", // Rubro
+  "#10b981", // Esmeralda
+  "#14b8a6", // Turquesa
+  "#f43f5e", // Rosa
+  "#eab308", // Ouro
+  "#6366f1", // Índigo
+  "#84cc16", // Lima
+  "#ec4899", // Magenta
+  "#94a3b8", // Ardósia
+];
+
+export function getCategoryBadgeStyle(color: string): React.CSSProperties {
+  const hex = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#94a3b8";
+  return {
+    backgroundColor: `${hex}22`,
+    color: hex,
+    borderColor: `${hex}55`,
+  };
 }
 
-export interface CategoryMeta {
-  id: PageCategory;
-  label: string;
-  pluralLabel: string;
-  titlePlaceholder: string;
-  color: string;
-  badgeClass: string;
-  fields: InfoboxFieldSchema[];
-}
-
-export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
-  location: {
+export const DEFAULT_CATEGORIES: WikiCategory[] = [
+  {
     id: "location",
     label: "Reino / Local",
     pluralLabel: "Reinos e Locais",
     titlePlaceholder: "Nome do local",
     color: "#d97706",
     badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+    order: 0,
     fields: [
       { key: "region", label: "Reino / Região", placeholder: "Nome do reino ou região" },
       { key: "location_type", label: "Tipo", placeholder: "Tipo do local" },
@@ -34,13 +66,14 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "status", label: "Status", placeholder: "Situação atual do local" },
     ],
   },
-  character: {
+  {
     id: "character",
     label: "Personagem / NPC",
     pluralLabel: "Personagens e NPCs",
     titlePlaceholder: "Nome do personagem",
     color: "#38bdf8",
     badgeClass: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+    order: 1,
     fields: [
       { key: "race", label: "Raça / Espécie", placeholder: "Raça ou espécie" },
       { key: "class_or_role", label: "Classe / Ocupação", placeholder: "Classe ou ocupação" },
@@ -51,13 +84,14 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "status", label: "Status", placeholder: "Status atual do personagem" },
     ],
   },
-  item: {
+  {
     id: "item",
     label: "Item",
     pluralLabel: "Itens e Artefatos",
     titlePlaceholder: "Nome do item",
     color: "#a855f7",
     badgeClass: "bg-purple-500/15 text-purple-400 border-purple-500/30",
+    order: 2,
     fields: [
       { key: "item_type", label: "Tipo", placeholder: "Tipo do item" },
       { key: "rarity", label: "Raridade", placeholder: "Raridade do item" },
@@ -67,13 +101,14 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "status", label: "Status", placeholder: "Status atual do item" },
     ],
   },
-  faction: {
+  {
     id: "faction",
     label: "Facção / Organização",
     pluralLabel: "Facções e Organizações",
     titlePlaceholder: "Nome da facção",
     color: "#ef4444",
     badgeClass: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+    order: 3,
     fields: [
       { key: "leader", label: "Líder", placeholder: "Nome do líder" },
       { key: "headquarters", label: "Sede", placeholder: "Local da sede" },
@@ -83,13 +118,14 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "status", label: "Status", placeholder: "Status atual da facção" },
     ],
   },
-  event: {
+  {
     id: "event",
     label: "Evento / Sessão",
     pluralLabel: "Eventos e Sessões",
     titlePlaceholder: "Nome do evento ou sessão",
     color: "#10b981",
     badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+    order: 4,
     fields: [
       { key: "campaign_or_oneshot", label: "Campanha / One-shot", placeholder: "Nome da campanha ou one-shot" },
       { key: "gm_name", label: "Mestre Responsável", placeholder: "Nome do mestre da sessão" },
@@ -99,31 +135,128 @@ export const PAGE_CATEGORIES: Record<PageCategory, CategoryMeta> = {
       { key: "participants", label: "Participantes", placeholder: "Personagens ou grupos envolvidos" },
     ],
   },
-  note: {
+  {
     id: "note",
     label: "Nota Livre",
     pluralLabel: "Notas Gerais",
     titlePlaceholder: "Título da nota",
     color: "#94a3b8",
     badgeClass: "bg-slate-500/15 text-slate-300 border-slate-500/30",
+    order: 5,
     fields: [
       { key: "status", label: "Classificação", placeholder: "Classificação da nota" },
     ],
   },
-  other: {
+  {
     id: "other",
     label: "Outros",
     pluralLabel: "Outros Temas",
     titlePlaceholder: "Título da página",
     color: "#14b8a6",
     badgeClass: "bg-teal-500/15 text-teal-400 border-teal-500/30",
+    order: 6,
     fields: [
       { key: "subtype", label: "Subtipo / Tema", placeholder: "Subtipo ou tema" },
       { key: "origin", label: "Origem / Relação", placeholder: "Origem ou relação" },
       { key: "status", label: "Status", placeholder: "Status atual" },
     ],
   },
-};
+];
+
+export const PAGE_CATEGORIES: Record<string, WikiCategory> = Object.fromEntries([
+  ...DEFAULT_CATEGORIES.map((c) => [c.id, c]),
+  [UNCATEGORIZED_ID, UNCATEGORIZED_CATEGORY],
+]);
+
+/**
+ * Resolve metadados da categoria a partir da lista ativa de categorias.
+ * Caso a categoria tenha sido excluída ou seja "uncategorized", retorna "Sem categoria".
+ */
+export function resolveCategoryMeta(
+  categoryId: string | null | undefined,
+  categories: WikiCategory[] = DEFAULT_CATEGORIES
+): WikiCategory {
+  if (!categoryId || categoryId === UNCATEGORIZED_ID) {
+    return UNCATEGORIZED_CATEGORY;
+  }
+  const found = categories.find((c) => c.id === categoryId);
+  return found ?? UNCATEGORIZED_CATEGORY;
+}
+
+export function makeUniqueCategoryId(
+  label: string,
+  existingIds: string[]
+): string {
+  const reserved = new Set([
+    UNCATEGORIZED_ID,
+    "all",
+    ...existingIds.map((id) => id.toLowerCase()),
+  ]);
+  const base = slugify(label) || "categoria";
+  let candidate = base;
+  let counter = 2;
+  while (reserved.has(candidate.toLowerCase())) {
+    candidate = `${base}-${counter}`;
+    counter += 1;
+  }
+  return candidate;
+}
+
+export function normalizeCategoryFields(
+  fields?: CategoryFieldSchema[]
+): CategoryFieldSchema[] {
+  if (!Array.isArray(fields)) return [];
+  const usedKeys = new Set<string>(["custom_fields"]);
+  const result: CategoryFieldSchema[] = [];
+
+  for (const f of fields) {
+    const label = (f.label ?? "").trim();
+    if (!label) continue;
+    const rawKey = (f.key ?? "").trim() || slugify(label).replace(/-/g, "_");
+    let key = rawKey.replace(/^_+/, "") || "campo";
+    let n = 2;
+    while (usedKeys.has(key)) {
+      key = `${rawKey}_${n}`;
+      n += 1;
+    }
+    usedKeys.add(key);
+    result.push({
+      key,
+      label,
+      placeholder: (f.placeholder ?? "").trim() || label,
+    });
+  }
+
+  return result;
+}
+
+export function buildCategoryFromInput(
+  id: string,
+  input: CategoryInput,
+  order: number
+): WikiCategory {
+  const label = input.label.trim();
+  if (!label) {
+    throw new Error("O nome da categoria é obrigatório.");
+  }
+  const pluralLabel = input.pluralLabel?.trim() || label;
+  const titlePlaceholder =
+    input.titlePlaceholder?.trim() || `Nome (${label.toLowerCase()})`;
+  const color = /^#[0-9a-fA-F]{6}$/.test(input.color.trim())
+    ? input.color.trim()
+    : "#d97706";
+
+  return {
+    id,
+    label,
+    pluralLabel,
+    titlePlaceholder,
+    color,
+    badgeClass: "border",
+    fields: normalizeCategoryFields(input.fields),
+    order,
+  };
+}
 
 export const PIN_TYPES: Record<
   PinType,

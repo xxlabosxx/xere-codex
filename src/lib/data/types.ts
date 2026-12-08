@@ -1,14 +1,42 @@
 export type UserRole = "admin" | "gm" | "player";
 export type UserStatus = "pending" | "active" | "revoked";
 
-export type PageCategory =
+export type BuiltinPageCategory =
   | "location"
   | "character"
   | "item"
   | "faction"
   | "event"
   | "note"
-  | "other";
+  | "other"
+  | "uncategorized";
+
+export type PageCategory = string;
+
+export interface CategoryFieldSchema {
+  key: string;
+  label: string;
+  placeholder: string;
+}
+
+export interface WikiCategory {
+  id: string;
+  label: string;
+  pluralLabel: string;
+  titlePlaceholder: string;
+  color: string;
+  badgeClass: string;
+  fields: CategoryFieldSchema[];
+  order: number;
+}
+
+export interface CategoryInput {
+  label: string;
+  pluralLabel?: string;
+  titlePlaceholder?: string;
+  color: string;
+  fields?: CategoryFieldSchema[];
+}
 
 export type PinType =
   | "capital"

@@ -14,6 +14,7 @@ import type { LocalStoreState } from "@/lib/data/demo-seed";
 import { supabaseRepository } from "@/lib/data/supabase-repository";
 import type {
   AuditLog,
+  CategoryInput,
   MapPin,
   PageInput,
   PageLink,
@@ -23,10 +24,16 @@ import type {
   UserProfile,
   UserRole,
   UserStatus,
+  WikiCategory,
   WikiMap,
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
+import {
+  DEFAULT_CATEGORIES,
+  resolveCategoryMeta,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 import { optimizeImageForStorage } from "@/lib/media/image-optimizer";
 import {
@@ -40,6 +47,8 @@ export interface WikiContextValue {
   theme: "dark" | "light";
   setTheme: (theme: "dark" | "light") => void;
   settings: WikiSettings;
+  categories: WikiCategory[];
+  getCategory: (categoryId: string | null | undefined) => WikiCategory;
   currentUser: UserProfile | null;
   profiles: UserProfile[];
   pages: WikiPage[];
@@ -107,6 +116,10 @@ export interface WikiContextValue {
     partial: Partial<Pick<WikiSettings, "world_name" | "description" | "logo_url" | "theme">>
   ) => Promise<void>;
   regenerateInviteToken: () => Promise<string>;
+  // Categories CRUD
+  createCategory: (input: CategoryInput) => Promise<WikiCategory>;
+  updateCategory: (categoryId: string, input: CategoryInput) => Promise<WikiCategory>;
+  deleteCategory: (categoryId: string) => Promise<void>;
 }
 
 const DEFAULT_SETTINGS: WikiSettings = {
@@ -123,6 +136,7 @@ const WORKSPACE_CACHE_KEY = "wiki_workspace_cache_v1";
 
 interface WorkspaceStateSnapshot {
   settings: WikiSettings;
+  categories: WikiCategory[];
   currentUser: UserProfile | null;
   profiles: UserProfile[];
   pages: WikiPage[];
@@ -144,6 +158,9 @@ function loadWorkspaceCache(): WorkspaceStateSnapshot | null {
     if (!parsed || !Array.isArray(parsed.pages)) return null;
     return {
       settings: parsed.settings ?? DEFAULT_SETTINGS,
+      categories: Array.isArray(parsed.categories)
+        ? parsed.categories
+        : DEFAULT_CATEGORIES,
       currentUser: parsed.currentUser ?? null,
       profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
       pages: parsed.pages,
@@ -193,6 +210,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   // Supabase state
   const [sbData, setSbData] = useState<WorkspaceStateSnapshot>({
     settings: DEFAULT_SETTINGS,
+    categories: DEFAULT_CATEGORIES,
     currentUser: null,
     profiles: [],
     pages: [],
@@ -220,6 +238,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
       const ws = await supabaseRepository.fetchWorkspace();
       const nextSnapshot: WorkspaceStateSnapshot = {
         settings: ws.settings ?? DEFAULT_SETTINGS,
+        categories: ws.categories ?? DEFAULT_CATEGORIES,
         currentUser: ws.currentUser,
         profiles: ws.profiles,
         pages: ws.pages,
@@ -292,6 +311,19 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   const demoSnapshot = useMemo(() => getVisibleSnapshot(demoState), [demoState]);
 
   const settings = supabaseEnabled ? sbData.settings : demoState.settings;
+  const categories = useMemo(() => {
+    const raw = supabaseEnabled
+      ? sbData.categories
+      : demoState.categories ?? DEFAULT_CATEGORIES;
+    return [...raw].sort((a, b) => a.order - b.order);
+  }, [demoState.categories, sbData.categories, supabaseEnabled]);
+
+  const getCategory = useCallback(
+    (categoryId: string | null | undefined) =>
+      resolveCategoryMeta(categoryId, categories),
+    [categories]
+  );
+
   const currentUser = supabaseEnabled ? sbData.currentUser : demoSnapshot.currentUser;
   const profiles = supabaseEnabled ? sbData.profiles : demoState.profiles;
   const pages = supabaseEnabled ? sbData.pages : demoSnapshot.readablePages;
@@ -813,9 +845,114 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     }
     if (!currentUser) throw new Error("Usuário não autenticado.");
     const token = await supabaseRepository.regenerateInviteToken(currentUser.id);
-    await refresh();
+    await refresh(true);
     return token;
   }, [currentUser, demoState, refresh, supabaseEnabled]);
+
+  const createCategory = useCallback(
+    async (input: CategoryInput) => {
+      if (!supabaseEnabled) {
+        const res = demoActions.createCategory(demoState, input);
+        setDemoState(res.state);
+        return res.category;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      const created = await supabaseRepository.createCategory(
+        currentUser.id,
+        input,
+        categories
+      );
+      setSbData((prev) => {
+        const nextSnapshot = {
+          ...prev,
+          categories: [...prev.categories, created],
+        };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
+      await refresh(true);
+      return created;
+    },
+    [categories, currentUser, demoState, refresh, supabaseEnabled]
+  );
+
+  const updateCategory = useCallback(
+    async (categoryId: string, input: CategoryInput) => {
+      if (!supabaseEnabled) {
+        const res = demoActions.updateCategory(demoState, categoryId, input);
+        setDemoState(res.state);
+        return res.category;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      const updated = await supabaseRepository.updateCategory(
+        currentUser.id,
+        categoryId,
+        input,
+        categories
+      );
+      setSbData((prev) => {
+        const nextSnapshot = {
+          ...prev,
+          categories: prev.categories.map((c) =>
+            c.id === categoryId ? updated : c
+          ),
+        };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
+      await refresh(true);
+      return updated;
+    },
+    [categories, currentUser, demoState, refresh, supabaseEnabled]
+  );
+
+  const deleteCategory = useCallback(
+    async (categoryId: string) => {
+      if (!supabaseEnabled) {
+        const next = demoActions.deleteCategory(demoState, categoryId);
+        setDemoState(next);
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      if (currentUser.role !== "admin" && currentUser.role !== "gm") {
+        throw new Error("Apenas Mestres e Administradores podem excluir categorias.");
+      }
+
+      const allKnownPages = [...sbData.pages, ...sbData.deletedPages];
+      setSbData((prev) => {
+        const nextSnapshot: WorkspaceStateSnapshot = {
+          ...prev,
+          categories: prev.categories.filter((c) => c.id !== categoryId),
+          pages: prev.pages.map((p) =>
+            p.category === categoryId ? { ...p, category: UNCATEGORIZED_ID } : p
+          ),
+          deletedPages: prev.deletedPages.map((p) =>
+            p.category === categoryId ? { ...p, category: UNCATEGORIZED_ID } : p
+          ),
+        };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
+
+      await supabaseRepository.deleteCategory(
+        currentUser.id,
+        currentUser.role,
+        categoryId,
+        categories,
+        allKnownPages
+      );
+      await refresh(true);
+    },
+    [
+      categories,
+      currentUser,
+      demoState,
+      refresh,
+      sbData.deletedPages,
+      sbData.pages,
+      supabaseEnabled,
+    ]
+  );
 
   const value: WikiContextValue = {
     mode,
@@ -823,6 +960,8 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     theme,
     setTheme,
     settings,
+    categories,
+    getCategory,
     currentUser,
     profiles,
     pages,
@@ -864,6 +1003,9 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     setUserStatus,
     updateSettings,
     regenerateInviteToken,
+    createCategory,
+    updateCategory,
+    deleteCategory,
   };
 
   return <WikiContext.Provider value={value}>{children}</WikiContext.Provider>;

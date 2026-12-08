@@ -5,13 +5,16 @@ import type {
   PageRevision,
   PageSpoilerAccess,
   UserProfile,
+  WikiCategory,
   WikiMap,
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
+import { DEFAULT_CATEGORIES } from "@/lib/data/infobox-templates";
 
 export interface LocalStoreState {
   settings: WikiSettings;
+  categories: WikiCategory[];
   profiles: UserProfile[];
   currentUserId: string | null;
   pages: WikiPage[];
@@ -497,6 +500,7 @@ A [[Bússola de Obsidiana]] não serve para encontrar tesouros: ela é a chave q
       theme: "dark",
       updated_at: now,
     },
+    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, fields: [...c.fields] })),
     profiles,
     currentUserId: "demo-admin",
     pages,

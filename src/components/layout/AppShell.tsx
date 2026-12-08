@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
+  Edit3,
   FilePlus2,
   Folder,
   FolderPlus,
@@ -21,6 +22,7 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   RotateCcw,
   Search,
   Settings,
@@ -34,9 +36,21 @@ import {
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { CommandPalette } from "@/components/layout/CommandPalette";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
-import type { PageCategory, WikiPage } from "@/lib/data/types";
-import { canAccessWiki, isStaff } from "@/lib/permissions";
+import {
+  UNCATEGORIZED_CATEGORY,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
+import type { WikiCategory, WikiPage } from "@/lib/data/types";
+import {
+  canAccessWiki,
+  canDeleteCategory,
+  canManageCategories,
+  isStaff,
+} from "@/lib/permissions";
+import {
+  CategoryDeleteModal,
+  CategoryFormModal,
+} from "@/components/wiki/CategoryManagerModal";
 import {
   canDropFolderInto,
   computeMovedFolderPath,
@@ -46,6 +60,35 @@ import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
 
 const CUSTOM_FOLDERS_STORAGE_KEY = "wiki_rpg_custom_folders_v1";
 const COLLAPSED_FOLDERS_STORAGE_KEY = "wiki_rpg_collapsed_folders_v1";
+const SELECTED_FOLDER_STORAGE_KEY = "wiki_rpg_selected_folder_v1";
+
+function loadSelectedFolder(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SELECTED_FOLDER_STORAGE_KEY);
+    if (!raw) return null;
+    const norm = normalizeFolderPath(raw);
+    return norm === "/" ? null : norm;
+  } catch {
+    return null;
+  }
+}
+
+function saveSelectedFolder(folderPath: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!folderPath || folderPath === "/") {
+      window.localStorage.removeItem(SELECTED_FOLDER_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        SELECTED_FOLDER_STORAGE_KEY,
+        normalizeFolderPath(folderPath)
+      );
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadCollapsedFolders(): string[] {
   if (typeof window === "undefined") return [];
@@ -169,10 +212,29 @@ function buildFolderTree(
   return root;
 }
 
+function folderExistsInTree(root: FolderNode, targetPath: string | null): boolean {
+  if (!targetPath || targetPath === "/") return false;
+  const parts = targetPath.split("/").filter(Boolean);
+  let current = root;
+  for (const part of parts) {
+    const next = current.children.get(part);
+    if (!next) return false;
+    current = next;
+  }
+  return true;
+}
+
 function FolderTreeBranch({
   node,
   activeSlug,
   depth = 0,
+  selectedFolderPath,
+  onSelectFolder,
+  creatingFolder,
+  newFolderName,
+  onChangeNewFolderName,
+  onSubmitCreateFolder,
+  onCancelCreateFolder,
   collapsedFolders,
   onToggleFolder,
   dragItem,
@@ -185,6 +247,13 @@ function FolderTreeBranch({
   node: FolderNode;
   activeSlug?: string;
   depth?: number;
+  selectedFolderPath: string | null;
+  onSelectFolder: (path: string | null) => void;
+  creatingFolder: boolean;
+  newFolderName: string;
+  onChangeNewFolderName: (val: string) => void;
+  onSubmitCreateFolder: (e: React.FormEvent) => void;
+  onCancelCreateFolder: () => void;
   collapsedFolders: Set<string>;
   onToggleFolder: (path: string) => void;
   dragItem: DragItem | null;
@@ -199,16 +268,18 @@ function FolderTreeBranch({
     a.name.localeCompare(b.name)
   );
 
+  const isFolderSelected = depth > 0 && selectedFolderPath === node.path;
   const isFolderDragged =
     dragItem?.type === "folder" && dragItem.path === node.path;
   const isFolderDropTarget = dropTargetPath === node.path;
   const canDropHere = isValidDrop(dragItem, node.path);
+  const showInlineCreatorHere =
+    creatingFolder && depth > 0 && selectedFolderPath === node.path;
 
   return (
     <div className="space-y-0.5">
       {depth > 0 && (
-        <button
-          type="button"
+        <div
           draggable
           onDragStart={(e) => {
             e.stopPropagation();
@@ -233,33 +304,119 @@ function FolderTreeBranch({
             e.stopPropagation();
             if (canDropHere) onDropTarget(node.path);
           }}
-          onClick={() => onToggleFolder(node.path)}
-          className={`flex w-full cursor-grab items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium transition active:cursor-grabbing ${
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isFolderSelected) {
+              onToggleFolder(node.path);
+            } else {
+              onSelectFolder(node.path);
+              if (!expanded) {
+                onToggleFolder(node.path);
+              }
+            }
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (isFolderSelected) {
+                onToggleFolder(node.path);
+              } else {
+                onSelectFolder(node.path);
+                if (!expanded) onToggleFolder(node.path);
+              }
+            }
+          }}
+          className={`flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs transition active:cursor-grabbing ${
             isFolderDropTarget
-              ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/70"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              ? "bg-amber-500/25 font-semibold text-amber-300 ring-1 ring-amber-500/70"
+              : isFolderSelected
+              ? "bg-[var(--accent-soft)] font-semibold text-amber-500 ring-1 ring-amber-500/30"
+              : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
           } ${isFolderDragged ? "opacity-45" : ""}`}
           style={{ paddingLeft: `${depth * 10 + 6}px` }}
-          title="Arraste para mover esta pasta ou solte itens aqui"
+          title="Clique para marcar este diretório (ou arraste para mover)"
         >
-          {expanded ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-          )}
-          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500/80" />
+          <span
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFolder(node.path);
+            }}
+            className="inline-flex shrink-0 items-center justify-center rounded p-0.5 hover:bg-black/15"
+            title={expanded ? "Recolher pasta" : "Expandir pasta"}
+          >
+            {expanded ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            )}
+          </span>
+          <Folder
+            className={`h-3.5 w-3.5 shrink-0 ${
+              isFolderSelected ? "text-amber-400" : "text-amber-500/80"
+            }`}
+          />
           <span className="truncate">{node.name}</span>
-        </button>
+        </div>
       )}
 
       {(depth === 0 || expanded) && (
         <>
+          {showInlineCreatorHere && (
+            <form
+              onSubmit={onSubmitCreateFolder}
+              onClick={(e) => e.stopPropagation()}
+              className="my-1 flex items-center gap-1 rounded-lg border border-amber-500/40 p-1.5"
+              style={{
+                marginLeft: `${(depth + 1) * 10 + 4}px`,
+                backgroundColor: "var(--bg-canvas)",
+              }}
+            >
+              <FolderPlus className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <input
+                autoFocus
+                value={newFolderName}
+                onChange={(e) => onChangeNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    onCancelCreateFolder();
+                  }
+                }}
+                placeholder="Nova subpasta..."
+                className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
+              />
+              <button
+                type="submit"
+                className="rounded bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-500"
+              >
+                Criar
+              </button>
+              <button
+                type="button"
+                onClick={onCancelCreateFolder}
+                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                aria-label="Cancelar nova subpasta"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          )}
+
           {subFolders.map((child) => (
             <FolderTreeBranch
               key={child.path}
               node={child}
               activeSlug={activeSlug}
               depth={depth + 1}
+              selectedFolderPath={selectedFolderPath}
+              onSelectFolder={onSelectFolder}
+              creatingFolder={creatingFolder}
+              newFolderName={newFolderName}
+              onChangeNewFolderName={onChangeNewFolderName}
+              onSubmitCreateFolder={onSubmitCreateFolder}
+              onCancelCreateFolder={onCancelCreateFolder}
               collapsedFolders={collapsedFolders}
               onToggleFolder={onToggleFolder}
               dragItem={dragItem}
@@ -333,6 +490,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     theme,
     setTheme,
     settings,
+    categories,
     currentUser,
     profiles,
     pages,
@@ -341,6 +499,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     signOut,
     movePageToFolder,
     moveFolder,
+    createCategory,
+    updateCategory,
+    deleteCategory,
   } = useWiki();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -354,18 +515,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [movingTree, setMovingTree] = useState(false);
   const [customFolders, setCustomFolders] = useState<string[]>([]);
   const [collapsedFoldersList, setCollapsedFoldersList] = useState<string[]>([]);
+  const [selectedFolderPath, setSelectedFolderPath] = useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [catFormOpen, setCatFormOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<WikiCategory | null>(null);
+  const [deletingCat, setDeletingCat] = useState<WikiCategory | null>(null);
 
   useEffect(() => {
     setCustomFolders(loadCustomFolders());
     setCollapsedFoldersList(loadCollapsedFolders());
+    setSelectedFolderPath(loadSelectedFolder());
   }, []);
+
+  const handleSelectFolder = (folderPath: string | null) => {
+    const next =
+      folderPath && normalizeFolderPath(folderPath) !== "/"
+        ? normalizeFolderPath(folderPath)
+        : null;
+    setSelectedFolderPath(next);
+    saveSelectedFolder(next);
+  };
 
   const collapsedFoldersSet = useMemo(
     () => new Set(collapsedFoldersList),
     [collapsedFoldersList]
   );
+
+  const ensureFolderExpanded = (folderPath: string) => {
+    const parts = normalizeFolderPath(folderPath).split("/").filter(Boolean);
+    const ancestorsToExpand = new Set<string>();
+    let accum = "";
+    for (const part of parts) {
+      accum += `/${part}`;
+      ancestorsToExpand.add(accum);
+    }
+    setCollapsedFoldersList((prev) => {
+      if (!prev.some((p) => ancestorsToExpand.has(p))) return prev;
+      const next = prev.filter((p) => !ancestorsToExpand.has(p));
+      saveCollapsedFolders(next);
+      return next;
+    });
+  };
 
   const handleToggleFolder = (folderPath: string) => {
     setCollapsedFoldersList((prev) => {
@@ -379,18 +570,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleCreateFolder = (e: React.FormEvent) => {
     e.preventDefault();
-    const normalized = normalizeFolderPath(newFolderName);
+    const rawTrimmed = newFolderName.trim();
+    if (!rawTrimmed) {
+      setCreatingFolder(false);
+      setNewFolderName("");
+      return;
+    }
+
+    const combinedPath = effectiveSelectedFolder
+      ? `${effectiveSelectedFolder}/${rawTrimmed.replace(/^\/+/, "")}`
+      : rawTrimmed;
+    const normalized = normalizeFolderPath(combinedPath);
+
     if (normalized === "/") {
       setCreatingFolder(false);
       setNewFolderName("");
       return;
     }
+
     setCustomFolders((prev) => {
       if (prev.includes(normalized)) return prev;
       const next = [...prev, normalized];
       saveCustomFolders(next);
       return next;
     });
+    if (effectiveSelectedFolder) {
+      ensureFolderExpanded(effectiveSelectedFolder);
+    }
+    handleSelectFolder(normalized);
     setCreatingFolder(false);
     setNewFolderName("");
   };
@@ -425,6 +632,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             saveCollapsedFolders(next);
             return next;
           });
+          if (selectedFolderPath) {
+            const remappedSelected = remapPageFolderPath(
+              selectedFolderPath,
+              currentDrag.path,
+              newFolderPath
+            );
+            if (remappedSelected) {
+              handleSelectFolder(remappedSelected);
+            }
+          }
         }
         await moveFolder(currentDrag.path, targetFolderPath);
       }
@@ -472,21 +689,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [pages, customFolders]
   );
 
+  const effectiveSelectedFolder = useMemo(
+    () =>
+      folderExistsInTree(folderTree, selectedFolderPath)
+        ? selectedFolderPath
+        : null,
+    [folderTree, selectedFolderPath]
+  );
+
+  const activeCategoryIds = useMemo(
+    () => new Set(categories.map((c) => c.id)),
+    [categories]
+  );
+
   const pagesByCategory = useMemo(() => {
-    const grouped: Record<PageCategory, WikiPage[]> = {
-      location: [],
-      character: [],
-      item: [],
-      faction: [],
-      event: [],
-      note: [],
-      other: [],
-    };
+    const grouped: Record<string, WikiPage[]> = {};
+    for (const c of categories) {
+      grouped[c.id] = [];
+    }
+    grouped[UNCATEGORIZED_ID] = [];
+
     for (const p of pages) {
-      grouped[p.category].push(p);
+      const effectiveId = activeCategoryIds.has(p.category)
+        ? p.category
+        : UNCATEGORIZED_ID;
+      if (!grouped[effectiveId]) grouped[effectiveId] = [];
+      grouped[effectiveId].push(p);
     }
     return grouped;
-  }, [pages]);
+  }, [activeCategoryIds, categories, pages]);
 
   const tagsWithCount = useMemo(() => {
     const map = new Map<string, number>();
@@ -505,6 +736,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const staff = isStaff(currentUser);
   const hasAccess = canAccessWiki(currentUser);
+  const allowManageCategories = canManageCategories(currentUser);
+  const allowDeleteCategories = canDeleteCategory(currentUser);
 
   // Demo banner component
   const demoBanner =
@@ -664,7 +897,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 p-3">
         <Link
-          href="/wiki/new"
+          href={
+            effectiveSelectedFolder
+              ? `/wiki/new?folder=${encodeURIComponent(effectiveSelectedFolder)}`
+              : "/wiki/new"
+          }
           className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500"
         >
           <FilePlus2 className="h-4 w-4" />
@@ -674,12 +911,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => {
             setExplorerTab("folders");
+            if (effectiveSelectedFolder) {
+              ensureFolderExpanded(effectiveSelectedFolder);
+            }
             setCreatingFolder((v) => !v);
             setNewFolderName("");
           }}
           className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:bg-[var(--bg-hover)] hover:text-amber-400"
           style={{ borderColor: "var(--border-subtle)" }}
-          title="Criar nova pasta"
+          title={
+            effectiveSelectedFolder
+              ? `Criar nova subpasta em ${effectiveSelectedFolder}`
+              : "Criar nova pasta na raiz (/)"
+          }
           aria-label="Criar nova pasta"
         >
           <FolderPlus className="h-4 w-4 text-amber-500" />
@@ -734,6 +978,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div
         className="flex-1 overflow-y-auto px-2 py-3"
+        onClick={(e) => {
+          if (explorerTab === "folders" && e.target === e.currentTarget) {
+            handleSelectFolder(null);
+          }
+        }}
         onDragOver={(e) => {
           if (explorerTab !== "folders" || !isValidDrop(dragItem, "/")) return;
           e.preventDefault();
@@ -751,7 +1000,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {explorerTab === "folders" && (
           <div className="space-y-1.5">
-            {creatingFolder && (
+            {effectiveSelectedFolder && (
+              <div
+                className="flex items-center justify-between gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-400"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Folder className="h-3 w-3 shrink-0" />
+                  <span className="truncate font-medium" title={effectiveSelectedFolder}>
+                    {effectiveSelectedFolder}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectFolder(null)}
+                  className="shrink-0 rounded p-0.5 text-amber-300/80 hover:bg-amber-500/20 hover:text-amber-200"
+                  title="Desmarcar diretório (voltar para a raiz /)"
+                  aria-label="Desmarcar diretório"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            {creatingFolder && !effectiveSelectedFolder && (
               <form
                 onSubmit={handleCreateFolder}
                 className="flex items-center gap-1 rounded-lg border p-1.5"
@@ -826,6 +1097,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <FolderTreeBranch
               node={folderTree}
               activeSlug={activeSlug}
+              selectedFolderPath={effectiveSelectedFolder}
+              onSelectFolder={handleSelectFolder}
+              creatingFolder={creatingFolder}
+              newFolderName={newFolderName}
+              onChangeNewFolderName={setNewFolderName}
+              onSubmitCreateFolder={handleCreateFolder}
+              onCancelCreateFolder={() => {
+                setCreatingFolder(false);
+                setNewFolderName("");
+              }}
               collapsedFolders={collapsedFoldersSet}
               onToggleFolder={handleToggleFolder}
               dragItem={dragItem}
@@ -845,34 +1126,90 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {explorerTab === "categories" && (
           <div className="space-y-3">
-            {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => {
-              const meta = PAGE_CATEGORIES[catId];
-              const list = pagesByCategory[catId];
-              if (list.length === 0) return null;
+            {allowManageCategories && (
+              <div className="px-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCat(null);
+                    setCatFormOpen(true);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Nova Categoria
+                </button>
+              </div>
+            )}
+
+            {[...categories, UNCATEGORIZED_CATEGORY].map((meta) => {
+              const isUncategorized = meta.id === UNCATEGORIZED_ID;
+              const list = pagesByCategory[meta.id] ?? [];
+              if (isUncategorized && list.length === 0) return null;
+
               return (
-                <div key={catId}>
-                  <div className="mb-1 flex items-center justify-between px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    <span>{meta.pluralLabel}</span>
-                    <span>{list.length}</span>
+                <div key={meta.id} className="group/cat">
+                  <div className="mb-1 flex items-center justify-between gap-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: meta.color }}
+                      />
+                      <span className="truncate">{meta.pluralLabel}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {!isUncategorized && allowManageCategories && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCat(meta);
+                              setCatFormOpen(true);
+                            }}
+                            className="rounded p-0.5 text-[var(--text-muted)] opacity-100 transition hover:text-amber-400 sm:opacity-0 sm:group-hover/cat:opacity-100"
+                            title={`Editar ${meta.label}`}
+                          >
+                            <Edit3 className="h-3 w-3" />
+                          </button>
+                          {allowDeleteCategories && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingCat(meta)}
+                              className="rounded p-0.5 text-[var(--text-muted)] opacity-100 transition hover:text-rose-400 sm:opacity-0 sm:group-hover/cat:opacity-100"
+                              title={`Excluir ${meta.label}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <span>{list.length}</span>
+                    </span>
                   </div>
-                  <div className="space-y-0.5">
-                    {list.map((p) => (
-                      <Link
-                        key={p.id}
-                        href={`/wiki/${p.slug}`}
-                        className={`flex items-center justify-between rounded-md px-2.5 py-1 text-xs transition ${
-                          activeSlug === p.slug
-                            ? "bg-[var(--accent-soft)] font-semibold text-amber-500"
-                            : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                        }`}
-                      >
-                        <span className="truncate">{p.title}</span>
-                        {p.is_spoiler && (
-                          <ShieldAlert className="h-3 w-3 shrink-0 text-rose-400" />
-                        )}
-                      </Link>
-                    ))}
-                  </div>
+                  {list.length === 0 ? (
+                    <div className="px-2.5 py-0.5 text-[11px] italic text-[var(--text-muted)]">
+                      Vazia
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {list.map((p) => (
+                        <Link
+                          key={p.id}
+                          href={`/wiki/${p.slug}`}
+                          className={`flex items-center justify-between rounded-md px-2.5 py-1 text-xs transition ${
+                            activeSlug === p.slug
+                              ? "bg-[var(--accent-soft)] font-semibold text-amber-500"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                          }`}
+                        >
+                          <span className="truncate">{p.title}</span>
+                          {p.is_spoiler && (
+                            <ShieldAlert className="h-3 w-3 shrink-0 text-rose-400" />
+                          )}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1186,6 +1523,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onClose={() => {
           setSearchOpen(false);
           setInitialSearchQuery("");
+        }}
+      />
+
+      <CategoryFormModal
+        open={catFormOpen}
+        editingCategory={editingCat}
+        onClose={() => {
+          setCatFormOpen(false);
+          setEditingCat(null);
+        }}
+        onSave={async (input) => {
+          if (editingCat) {
+            await updateCategory(editingCat.id, input);
+          } else {
+            await createCategory(input);
+          }
+        }}
+      />
+
+      <CategoryDeleteModal
+        category={deletingCat}
+        affectedPagesCount={
+          deletingCat ? (pagesByCategory[deletingCat.id] ?? []).length : 0
+        }
+        onClose={() => setDeletingCat(null)}
+        onConfirm={async () => {
+          if (!deletingCat) return;
+          await deleteCategory(deletingCat.id);
         }}
       />
     </div>

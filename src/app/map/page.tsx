@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES, PIN_TYPES } from "@/lib/data/infobox-templates";
+import { getCategoryBadgeStyle, PIN_TYPES } from "@/lib/data/infobox-templates";
 import type { MapPin, PinType } from "@/lib/data/types";
 import { canDeleteEntity, canUploadMap } from "@/lib/permissions";
 import { MAX_MAP_FILE_SIZE_BYTES, validateImageFile } from "@/lib/media/image-optimizer";
@@ -55,6 +55,7 @@ function MapPageContent() {
 
   const {
     currentUser,
+    getCategory,
     maps,
     pins,
     pages,
@@ -597,11 +598,12 @@ function MapPageContent() {
                   Página vinculada:
                 </span>
                 <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] ${
-                    PAGE_CATEGORIES[selectedLinkedPage.category].badgeClass
-                  }`}
+                  className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                  style={getCategoryBadgeStyle(
+                    getCategory(selectedLinkedPage.category).color
+                  )}
                 >
-                  {PAGE_CATEGORIES[selectedLinkedPage.category].label}
+                  {getCategory(selectedLinkedPage.category).label}
                 </span>
               </div>
               {selectedLinkedPage.infobox_data?.ruler && (
@@ -791,7 +793,7 @@ function MapPageContent() {
                 <option value="">Sem vínculo ainda</option>
                 {pages.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.title} ({PAGE_CATEGORIES[p.category].label})
+                    {p.title} ({getCategory(p.category).label})
                   </option>
                 ))}
               </select>

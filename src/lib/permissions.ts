@@ -43,6 +43,14 @@ export function canDeleteEntity(user: UserProfile | null): boolean {
   return isStaff(user);
 }
 
+export function canManageCategories(user: UserProfile | null): boolean {
+  return isActiveUser(user);
+}
+
+export function canDeleteCategory(user: UserProfile | null): boolean {
+  return isStaff(user);
+}
+
 export function canUploadMap(user: UserProfile | null): boolean {
   return isStaff(user);
 }

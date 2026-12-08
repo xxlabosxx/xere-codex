@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { FileText, Folder, Hash, Link2, Tag } from "lucide-react";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { useWiki } from "@/components/providers/WikiProvider";
 import type { WikiPage } from "@/lib/data/types";
 import {
   collectExistingTags,
@@ -90,6 +90,7 @@ export function SmartSuggestInput({
   maxSuggestions = 6,
   ariaLabel,
 }: SmartSuggestInputProps) {
+  const { getCategory } = useWiki();
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [focused, setFocused] = useState(false);
   const [cursorPos, setCursorPos] = useState(0);
@@ -138,7 +139,7 @@ export function SmartSuggestInput({
             key: `wl-${p.id}`,
             display: p.title,
             insertText: hasClosing ? p.title : `${p.title}]]`,
-            meta: PAGE_CATEGORIES[p.category].label,
+            meta: getCategory(p.category).label,
             kind: "wikilink" as const,
             replaceStart: start,
             replaceEnd: safeCursor,
@@ -225,7 +226,7 @@ export function SmartSuggestInput({
       for (const p of pages) {
         pushCandidate({
           value: p.title,
-          meta: PAGE_CATEGORIES[p.category].label,
+          meta: getCategory(p.category).label,
           kind: "page",
           wrapAsWikilink: insertPlainPagesAsWikilink,
         });
@@ -279,6 +280,7 @@ export function SmartSuggestInput({
     value,
     enableWikilinks,
     enableHashTags,
+    getCategory,
     pages,
     allExistingTags,
     plainSuggestions,

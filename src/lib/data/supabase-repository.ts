@@ -2,6 +2,9 @@ import { createClient } from "@/lib/supabase/client";
 import type {
   AuditEntityType,
   AuditLog,
+  CategoryFieldSchema,
+  CategoryInput,
+  InfoboxData,
   MapPin,
   PageInput,
   PageLink,
@@ -11,10 +14,18 @@ import type {
   UserProfile,
   UserRole,
   UserStatus,
+  WikiCategory,
   WikiMap,
   WikiPage,
   WikiSettings,
 } from "@/lib/data/types";
+import {
+  buildCategoryFromInput,
+  DEFAULT_CATEGORIES,
+  makeUniqueCategoryId,
+  normalizeCategoryFields,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
 import {
   extractAllPageWikilinks,
   normalizeFolderPath,
@@ -97,6 +108,140 @@ async function resolveUniqueSlug(baseTitle: string, excludeId?: string): Promise
   return candidate;
 }
 
+const SYSTEM_CATEGORIES_SLUG = "__wiki_categories_config__";
+const LEGACY_SQL_CATEGORIES = new Set([
+  "location",
+  "character",
+  "item",
+  "faction",
+  "event",
+  "note",
+  "other",
+]);
+
+interface DbCategoryRow {
+  id: string;
+  label: string;
+  plural_label: string;
+  title_placeholder: string;
+  color: string;
+  fields: CategoryFieldSchema[] | null;
+  sort_order: number;
+}
+
+function mapDbRowToCategory(row: DbCategoryRow): WikiCategory {
+  return {
+    id: row.id,
+    label: row.label,
+    pluralLabel: row.plural_label || row.label,
+    titlePlaceholder: row.title_placeholder || "Título da página",
+    color: row.color || "#d97706",
+    badgeClass: "border",
+    fields: normalizeCategoryFields(Array.isArray(row.fields) ? row.fields : []),
+    order: typeof row.sort_order === "number" ? row.sort_order : 0,
+  };
+}
+
+function encodePageCategoryForDb(
+  category: string,
+  infoboxData: InfoboxData
+): { sqlCategory: string; dbInfobox: Record<string, unknown> } {
+  const effective = category.trim() || UNCATEGORIZED_ID;
+  const sqlCategory = LEGACY_SQL_CATEGORIES.has(effective) ? effective : "other";
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(infoboxData ?? {})) {
+    if (!k.startsWith("__")) {
+      cleaned[k] = v;
+    }
+  }
+  cleaned.__category_id = effective;
+  return { sqlCategory, dbInfobox: cleaned };
+}
+
+function normalizePageFromDb(raw: WikiPage): WikiPage {
+  const rawInfo = (raw.infobox_data ?? {}) as Record<string, unknown>;
+  const overrideCat =
+    typeof rawInfo.__category_id === "string" && rawInfo.__category_id.trim()
+      ? rawInfo.__category_id.trim()
+      : null;
+
+  const cleanedInfo: InfoboxData = {};
+  for (const [k, v] of Object.entries(rawInfo)) {
+    if (!k.startsWith("__")) {
+      cleanedInfo[k] = v as string | InfoboxData["custom_fields"];
+    }
+  }
+
+  return {
+    ...raw,
+    category: overrideCat ?? raw.category,
+    infobox_data: cleanedInfo,
+  };
+}
+
+async function saveCategoriesFallbackRow(
+  actorId: string,
+  categories: WikiCategory[]
+): Promise<void> {
+  const supabase = createClient();
+  const payloadJson = JSON.stringify(categories);
+  const { data: existing } = await supabase
+    .from("pages")
+    .select("id")
+    .eq("slug", SYSTEM_CATEGORIES_SLUG)
+    .maybeSingle();
+
+  if (existing?.id) {
+    const { error } = await supabase
+      .from("pages")
+      .update({
+        content_md: payloadJson,
+        updated_by: actorId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from("pages").insert({
+      id: crypto.randomUUID(),
+      slug: SYSTEM_CATEGORIES_SLUG,
+      title: "__system_categories__",
+      folder_path: "/",
+      category: "other",
+      content_md: payloadJson,
+      summary: "",
+      infobox_data: {},
+      tags: [],
+      is_spoiler: false,
+      created_by: actorId,
+      updated_by: actorId,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
+function parseFallbackCategories(configPage?: WikiPage): WikiCategory[] | null {
+  if (!configPage?.content_md) return null;
+  try {
+    const parsed = JSON.parse(configPage.content_md);
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((c): c is WikiCategory => Boolean(c && typeof c.id === "string" && typeof c.label === "string"))
+      .map((c, idx) => ({
+        id: c.id,
+        label: c.label,
+        pluralLabel: c.pluralLabel || c.label,
+        titlePlaceholder: c.titlePlaceholder || "Título da página",
+        color: c.color || "#d97706",
+        badgeClass: "border",
+        fields: normalizeCategoryFields(c.fields),
+        order: typeof c.order === "number" ? c.order : idx,
+      }));
+  } catch {
+    return null;
+  }
+}
+
 export const supabaseRepository = {
   async fetchWorkspace() {
     const supabase = createClient();
@@ -108,6 +253,7 @@ export const supabaseRepository = {
       return {
         currentUser: null,
         settings: null,
+        categories: DEFAULT_CATEGORIES,
         profiles: [] as UserProfile[],
         pages: [] as WikiPage[],
         deletedPages: [] as WikiPage[],
@@ -132,6 +278,7 @@ export const supabaseRepository = {
       return {
         currentUser: profile,
         settings: null,
+        categories: DEFAULT_CATEGORIES,
         profiles: profile ? [profile] : [],
         pages: [] as WikiPage[],
         deletedPages: [] as WikiPage[],
@@ -148,6 +295,7 @@ export const supabaseRepository = {
 
     const [
       settingsRes,
+      categoriesRes,
       profilesRes,
       pagesRes,
       linksRes,
@@ -157,6 +305,7 @@ export const supabaseRepository = {
       logsRes,
     ] = await Promise.all([
       supabase.from("wiki_settings").select("*").eq("id", 1).single(),
+      supabase.from("wiki_categories").select("*").order("sort_order", { ascending: true }),
       supabase.from("profiles").select("*").order("created_at", { ascending: true }),
       supabase.from("pages").select("*").order("updated_at", { ascending: false }),
       supabase.from("page_links").select("*"),
@@ -172,8 +321,21 @@ export const supabaseRepository = {
         : Promise.resolve({ data: [] as AuditLog[] }),
     ]);
 
-    const allPages = (pagesRes.data ?? []) as WikiPage[];
+    const rawPages = (pagesRes.data ?? []) as WikiPage[];
+    const systemConfigPage = rawPages.find((p) => p.slug === SYSTEM_CATEGORIES_SLUG);
+    const allPages = rawPages
+      .filter((p) => p.slug !== SYSTEM_CATEGORIES_SLUG)
+      .map(normalizePageFromDb);
     const allPins = (pinsRes.data ?? []) as MapPin[];
+
+    let categories: WikiCategory[];
+    if (!categoriesRes.error && Array.isArray(categoriesRes.data)) {
+      categories = (categoriesRes.data as DbCategoryRow[]).map(mapDbRowToCategory);
+    } else {
+      categories =
+        parseFallbackCategories(systemConfigPage) ??
+        DEFAULT_CATEGORIES.map((c) => ({ ...c, fields: [...c.fields] }));
+    }
 
     // Resolve signed URLs for private wiki-assets bucket paths if stored as storage path
     const maps = await Promise.all(
@@ -191,6 +353,7 @@ export const supabaseRepository = {
     return {
       currentUser: profile,
       settings: (settingsRes.data as WikiSettings | null) ?? null,
+      categories,
       profiles: (profilesRes.data ?? []) as UserProfile[],
       pages: allPages.filter((p) => p.deleted_at === null),
       deletedPages: isStaffUser ? allPages.filter((p) => p.deleted_at !== null) : [],
@@ -227,6 +390,11 @@ export const supabaseRepository = {
       new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))
     );
 
+    const { sqlCategory, dbInfobox } = encodePageCategoryForDb(
+      input.category,
+      input.infobox_data
+    );
+
     const { error: insertError } = await supabase
       .from("pages")
       .insert({
@@ -234,11 +402,11 @@ export const supabaseRepository = {
         slug,
         title: input.title.trim(),
         folder_path: normalizeFolderPath(input.folder_path),
-        category: input.category,
+        category: sqlCategory,
         content_md: input.content_md,
         summary: input.summary.trim(),
         cover_image_url: input.cover_image_url,
-        infobox_data: input.infobox_data,
+        infobox_data: dbInfobox,
         tags: normalizedTags,
         is_spoiler: input.is_spoiler,
         created_by: actorId,
@@ -256,7 +424,7 @@ export const supabaseRepository = {
     if (selectError || !data) {
       throw new Error(selectError?.message ?? "Falha ao carregar página criada.");
     }
-    const page = data as WikiPage;
+    const page = normalizePageFromDb(data as WikiPage);
 
     await supabase.from("page_revisions").insert({
       page_id: page.id,
@@ -290,16 +458,21 @@ export const supabaseRepository = {
       new Set(input.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))
     );
 
+    const { sqlCategory, dbInfobox } = encodePageCategoryForDb(
+      input.category,
+      input.infobox_data
+    );
+
     const { data, error } = await supabase
       .from("pages")
       .update({
         title: input.title.trim(),
         folder_path: normalizeFolderPath(input.folder_path),
-        category: input.category,
+        category: sqlCategory,
         content_md: input.content_md,
         summary: input.summary.trim(),
         cover_image_url: input.cover_image_url,
-        infobox_data: input.infobox_data,
+        infobox_data: dbInfobox,
         tags: normalizedTags,
         is_spoiler: input.is_spoiler,
         updated_by: actorId,
@@ -310,7 +483,7 @@ export const supabaseRepository = {
       .single();
 
     if (error || !data) throw new Error(error?.message ?? "Falha ao salvar página.");
-    const page = data as WikiPage;
+    const page = normalizePageFromDb(data as WikiPage);
 
     const { data: latestRev } = await supabase
       .from("page_revisions")
@@ -697,5 +870,139 @@ export const supabaseRepository = {
     const supabase = createClient();
     const { data } = await supabase.rpc("has_any_profiles");
     return Boolean(data);
+  },
+
+  async createCategory(
+    actorId: string,
+    input: CategoryInput,
+    currentCategories: WikiCategory[]
+  ): Promise<WikiCategory> {
+    const supabase = createClient();
+    const id = makeUniqueCategoryId(
+      input.label,
+      currentCategories.map((c) => c.id)
+    );
+    const maxOrder = currentCategories.reduce((m, c) => Math.max(m, c.order), -1);
+    const category = buildCategoryFromInput(id, input, maxOrder + 1);
+
+    const { error } = await supabase.from("wiki_categories").insert({
+      id: category.id,
+      label: category.label,
+      plural_label: category.pluralLabel,
+      title_placeholder: category.titlePlaceholder,
+      color: category.color,
+      fields: category.fields,
+      sort_order: category.order,
+      created_by: actorId,
+    });
+
+    if (error) {
+      await saveCategoriesFallbackRow(actorId, [...currentCategories, category]);
+    }
+
+    await logAudit(actorId, "category.created", "settings", null, {
+      category_id: category.id,
+      label: category.label,
+    });
+    return category;
+  },
+
+  async updateCategory(
+    actorId: string,
+    categoryId: string,
+    input: CategoryInput,
+    currentCategories: WikiCategory[]
+  ): Promise<WikiCategory> {
+    if (categoryId === UNCATEGORIZED_ID) {
+      throw new Error("A categoria 'Sem categoria' não pode ser alterada.");
+    }
+    const existing = currentCategories.find((c) => c.id === categoryId);
+    const updated = buildCategoryFromInput(
+      categoryId,
+      input,
+      existing?.order ?? currentCategories.length
+    );
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("wiki_categories")
+      .upsert({
+        id: updated.id,
+        label: updated.label,
+        plural_label: updated.pluralLabel,
+        title_placeholder: updated.titlePlaceholder,
+        color: updated.color,
+        fields: updated.fields,
+        sort_order: updated.order,
+        updated_at: new Date().toISOString(),
+      });
+
+    if (error) {
+      const next = currentCategories.some((c) => c.id === categoryId)
+        ? currentCategories.map((c) => (c.id === categoryId ? updated : c))
+        : [...currentCategories, updated];
+      await saveCategoriesFallbackRow(actorId, next);
+    }
+
+    await logAudit(actorId, "category.updated", "settings", null, {
+      category_id: updated.id,
+      label: updated.label,
+    });
+    return updated;
+  },
+
+  async deleteCategory(
+    actorId: string,
+    actorRole: UserRole,
+    categoryId: string,
+    currentCategories: WikiCategory[],
+    allPages: WikiPage[]
+  ): Promise<void> {
+    if (actorRole !== "admin" && actorRole !== "gm") {
+      throw new Error("Apenas Mestres e Administradores podem excluir categorias.");
+    }
+    if (categoryId === UNCATEGORIZED_ID) {
+      throw new Error("A categoria 'Sem categoria' não pode ser excluída.");
+    }
+
+    const supabase = createClient();
+    const target = currentCategories.find((c) => c.id === categoryId);
+
+    const { error: deleteErr } = await supabase
+      .from("wiki_categories")
+      .delete()
+      .eq("id", categoryId);
+
+    if (deleteErr) {
+      const next = currentCategories.filter((c) => c.id !== categoryId);
+      await saveCategoriesFallbackRow(actorId, next);
+    }
+
+    // Reatribui as páginas existentes desta categoria para "Sem categoria" (uncategorized) sem excluí-las
+    const affectedPages = allPages.filter((p) => p.category === categoryId);
+    const now = new Date().toISOString();
+
+    await Promise.all(
+      affectedPages.map(async (page) => {
+        const { sqlCategory, dbInfobox } = encodePageCategoryForDb(
+          UNCATEGORIZED_ID,
+          page.infobox_data
+        );
+        await supabase
+          .from("pages")
+          .update({
+            category: sqlCategory,
+            infobox_data: dbInfobox,
+            updated_at: now,
+          })
+          .eq("id", page.id);
+      })
+    );
+
+    await logAudit(actorId, "category.deleted", "settings", null, {
+      category_id: categoryId,
+      label: target?.label ?? categoryId,
+      reassigned_to_uncategorized: affectedPages.length,
+    });
   },
 };

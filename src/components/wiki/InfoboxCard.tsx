@@ -3,7 +3,10 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Link2, MapPin, Plus, Search, ShieldAlert, X } from "lucide-react";
-import { PAGE_CATEGORIES, PIN_TYPES } from "@/lib/data/infobox-templates";
+import {
+  getCategoryBadgeStyle,
+  PIN_TYPES,
+} from "@/lib/data/infobox-templates";
 import type { MapPin as MapPinType, WikiPage } from "@/lib/data/types";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
 import { useWiki } from "@/components/providers/WikiProvider";
@@ -16,20 +19,44 @@ interface InfoboxCardProps {
 }
 
 export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
-  const { pins, updatePin } = useWiki();
+  const { pins, updatePin, getCategory } = useWiki();
   const [pinPickerOpen, setPinPickerOpen] = useState(false);
   const [pinSearch, setPinSearch] = useState("");
   const [linkingPinId, setLinkingPinId] = useState<string | null>(null);
 
-  const meta = PAGE_CATEGORIES[page.category];
-  const entries = meta.fields
-    .map((f) => ({
-      label: f.label,
-      value: page.infobox_data?.[f.key],
-    }))
-    .filter((item): item is { label: string; value: string } =>
-      Boolean(typeof item.value === "string" && item.value.trim())
-    );
+  const meta = getCategory(page.category);
+  const templateFieldKeys = useMemo(
+    () => new Set(meta.fields.map((f) => f.key)),
+    [meta.fields]
+  );
+
+  const entries = useMemo(() => {
+    const fromTemplate = meta.fields
+      .map((f) => ({
+        label: f.label,
+        value: page.infobox_data?.[f.key],
+      }))
+      .filter((item): item is { label: string; value: string } =>
+        Boolean(typeof item.value === "string" && item.value.trim())
+      );
+
+    // Preserva a visualização de campos preenchidos mesmo se a categoria tiver sido excluída ("Sem categoria")
+    const extraStored = Object.entries(page.infobox_data ?? {})
+      .filter(
+        ([k, v]) =>
+          k !== "custom_fields" &&
+          !k.startsWith("__") &&
+          !templateFieldKeys.has(k) &&
+          typeof v === "string" &&
+          v.trim().length > 0
+      )
+      .map(([k, v]) => ({
+        label: k.replace(/_/g, " "),
+        value: v as string,
+      }));
+
+    return [...fromTemplate, ...extraStored];
+  }, [meta.fields, page.infobox_data, templateFieldKeys]);
 
   const customFields = Array.isArray(page.infobox_data?.custom_fields)
     ? page.infobox_data.custom_fields.filter((c) => c.label.trim() && c.value.trim())
@@ -85,7 +112,8 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
       >
         <span className="font-display truncate text-sm font-bold">{page.title}</span>
         <span
-          className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${meta.badgeClass}`}
+          className="shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold uppercase"
+          style={getCategoryBadgeStyle(meta.color)}
         >
           {meta.label}
         </span>

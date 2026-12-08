@@ -5,47 +5,104 @@ import Link from "next/link";
 import {
   BookOpen,
   Clock,
+  Edit3,
   FilePlus2,
   Map as MapIcon,
   Network,
+  Plus,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
-import type { PageCategory } from "@/lib/data/types";
+import {
+  getCategoryBadgeStyle,
+  UNCATEGORIZED_CATEGORY,
+  UNCATEGORIZED_ID,
+} from "@/lib/data/infobox-templates";
+import type { PageCategory, WikiCategory } from "@/lib/data/types";
 import { formatDateTime } from "@/lib/utils";
-import { isStaff } from "@/lib/permissions";
+import {
+  canDeleteCategory,
+  canManageCategories,
+  isStaff,
+} from "@/lib/permissions";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
+import {
+  CategoryDeleteModal,
+  CategoryFormModal,
+} from "@/components/wiki/CategoryManagerModal";
 
 export default function HomePage() {
-  const { settings, currentUser, pages, pins, maps, links } = useWiki();
+  const {
+    settings,
+    categories,
+    getCategory,
+    currentUser,
+    pages,
+    pins,
+    maps,
+    links,
+    createCategory,
+    updateCategory,
+    deleteCategory,
+  } = useWiki();
   const [selectedCategory, setSelectedCategory] = useState<PageCategory | null>(null);
+  const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<WikiCategory | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState<WikiCategory | null>(null);
 
   const staff = isStaff(currentUser);
+  const allowManageCategories = canManageCategories(currentUser);
+  const allowDeleteCategory = canDeleteCategory(currentUser);
+
+  const activeCategoryIds = useMemo(
+    () => new Set(categories.map((c) => c.id)),
+    [categories]
+  );
+
+  const countsByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const cat of categories) {
+      counts[cat.id] = 0;
+    }
+    counts[UNCATEGORIZED_ID] = 0;
+
+    for (const p of pages) {
+      const effectiveId = activeCategoryIds.has(p.category)
+        ? p.category
+        : UNCATEGORIZED_ID;
+      counts[effectiveId] = (counts[effectiveId] ?? 0) + 1;
+    }
+    return counts;
+  }, [activeCategoryIds, categories, pages]);
+
+  const visibleCategories = useMemo(() => {
+    const list = [...categories];
+    if (
+      (countsByCategory[UNCATEGORIZED_ID] ?? 0) > 0 ||
+      selectedCategory === UNCATEGORIZED_ID
+    ) {
+      list.push(UNCATEGORIZED_CATEGORY);
+    }
+    return list;
+  }, [categories, countsByCategory, selectedCategory]);
 
   const displayedPages = useMemo(() => {
     if (!selectedCategory) return pages.slice(0, 6);
-    return pages.filter((p) => p.category === selectedCategory).slice(0, 24);
-  }, [pages, selectedCategory]);
-
-  const countsByCategory = useMemo(() => {
-    const counts: Record<PageCategory, number> = {
-      location: 0,
-      character: 0,
-      item: 0,
-      faction: 0,
-      event: 0,
-      note: 0,
-      other: 0,
-    };
-    for (const p of pages) {
-      counts[p.category] += 1;
+    if (selectedCategory === UNCATEGORIZED_ID) {
+      return pages
+        .filter((p) => !activeCategoryIds.has(p.category))
+        .slice(0, 24);
     }
-    return counts;
-  }, [pages]);
+    return pages.filter((p) => p.category === selectedCategory).slice(0, 24);
+  }, [activeCategoryIds, pages, selectedCategory]);
+
+  const selectedCategoryMeta = selectedCategory
+    ? getCategory(selectedCategory)
+    : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 p-4 lg:p-8">
@@ -109,35 +166,49 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Cards de Categorias (clicáveis para filtrar) */}
+      {/* Cards de Categorias (CRUD + layout responsivo) */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold">Explorar por Categoria</h2>
-          {selectedCategory && (
-            <button
-              type="button"
-              onClick={() => setSelectedCategory(null)}
-              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs text-amber-400 hover:bg-[var(--bg-hover)]"
-              style={{ borderColor: "var(--border-subtle)" }}
-            >
-              <X className="h-3 w-3" />
-              Limpar filtro ({PAGE_CATEGORIES[selectedCategory].label})
-            </button>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {(Object.keys(PAGE_CATEGORIES) as PageCategory[]).map((catId) => {
-            const meta = PAGE_CATEGORIES[catId];
-            const active = selectedCategory === catId;
-            return (
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedCategory && selectedCategoryMeta && (
               <button
-                key={catId}
                 type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  setSelectedCategory((prev) => (prev === catId ? null : catId))
-                }
-                className={`rounded-xl border p-4 text-left transition ${
+                onClick={() => setSelectedCategory(null)}
+                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs text-amber-400 hover:bg-[var(--bg-hover)]"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <X className="h-3 w-3" />
+                Limpar filtro ({selectedCategoryMeta.label})
+              </button>
+            )}
+
+            {allowManageCategories && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCategory(null);
+                  setCategoryFormOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-400 transition hover:bg-amber-500/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nova Categoria
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+          {visibleCategories.map((meta) => {
+            const active = selectedCategory === meta.id;
+            const isUncategorized = meta.id === UNCATEGORIZED_ID;
+            const count = countsByCategory[meta.id] ?? 0;
+
+            return (
+              <div
+                key={meta.id}
+                className={`group relative flex flex-col justify-between rounded-xl border p-4 transition ${
                   active
                     ? "border-amber-500 bg-[var(--accent-soft)] ring-1 ring-amber-500/40"
                     : "hover:border-amber-500/40"
@@ -151,15 +222,64 @@ export default function HomePage() {
                       }
                 }
               >
-                <div
-                  className="mb-2 h-1.5 w-8 rounded-full"
-                  style={{ backgroundColor: meta.color }}
-                />
-                <div className="text-2xl font-bold">{countsByCategory[catId]}</div>
-                <div className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {meta.pluralLabel}
-                </div>
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setSelectedCategory((prev) =>
+                      prev === meta.id ? null : meta.id
+                    )
+                  }
+                  className="w-full text-left"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className="mb-2 h-1.5 w-8 rounded-full"
+                      style={{ backgroundColor: meta.color }}
+                    />
+                    {!isUncategorized && allowManageCategories && (
+                      <span className="h-5 w-12 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="text-2xl font-bold">{count}</div>
+                  <div className="mt-0.5 break-words text-xs leading-snug text-[var(--text-muted)]">
+                    {meta.pluralLabel}
+                  </div>
+                </button>
+
+                {!isUncategorized && allowManageCategories && (
+                  <div className="absolute right-2.5 top-2.5 flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingCategory(meta);
+                        setCategoryFormOpen(true);
+                      }}
+                      className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-amber-400"
+                      title={`Editar categoria "${meta.label}"`}
+                      aria-label={`Editar categoria ${meta.label}`}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+
+                    {allowDeleteCategory && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeletingCategory(meta);
+                        }}
+                        className="rounded-md p-1.5 text-[var(--text-muted)] transition hover:bg-rose-500/15 hover:text-rose-400"
+                        title={`Excluir categoria "${meta.label}"`}
+                        aria-label={`Excluir categoria ${meta.label}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
@@ -171,8 +291,8 @@ export default function HomePage() {
           <div className="flex items-center justify-between">
             <h2 className="font-display flex items-center gap-2 text-lg font-bold">
               <Clock className="h-4 w-4 text-amber-500" />
-              {selectedCategory
-                ? PAGE_CATEGORIES[selectedCategory].pluralLabel
+              {selectedCategoryMeta
+                ? selectedCategoryMeta.pluralLabel
                 : "Atualizadas Recentemente"}
             </h2>
             <span className="text-xs text-[var(--text-muted)]">
@@ -195,7 +315,7 @@ export default function HomePage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {displayedPages.map((page) => {
-                const meta = PAGE_CATEGORIES[page.category];
+                const meta = getCategory(page.category);
                 return (
                   <Link
                     key={page.id}
@@ -212,7 +332,8 @@ export default function HomePage() {
                           {page.title}
                         </h3>
                         <span
-                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                          className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={getCategoryBadgeStyle(meta.color)}
                         >
                           {meta.label}
                         </span>
@@ -296,6 +417,39 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <CategoryFormModal
+        open={categoryFormOpen}
+        editingCategory={editingCategory}
+        onClose={() => {
+          setCategoryFormOpen(false);
+          setEditingCategory(null);
+        }}
+        onSave={async (input) => {
+          if (editingCategory) {
+            await updateCategory(editingCategory.id, input);
+          } else {
+            await createCategory(input);
+          }
+        }}
+      />
+
+      <CategoryDeleteModal
+        category={deletingCategory}
+        affectedPagesCount={
+          deletingCategory ? countsByCategory[deletingCategory.id] ?? 0 : 0
+        }
+        onClose={() => setDeletingCategory(null)}
+        onConfirm={async () => {
+          if (!deletingCategory) return;
+          const deletedId = deletingCategory.id;
+          const hadItems = (countsByCategory[deletedId] ?? 0) > 0;
+          await deleteCategory(deletedId);
+          if (selectedCategory === deletedId) {
+            setSelectedCategory(hadItems ? UNCATEGORIZED_ID : null);
+          }
+        }}
+      />
     </div>
   );
 }

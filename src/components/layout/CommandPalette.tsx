@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { PAGE_CATEGORIES } from "@/lib/data/infobox-templates";
+import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import {
   collectExistingTags,
   filterTagSuggestions,
@@ -33,7 +33,7 @@ export function CommandPalette({
   onClose,
 }: CommandPaletteProps) {
   const router = useRouter();
-  const { pages, pins } = useWiki();
+  const { pages, pins, getCategory } = useWiki();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -64,13 +64,13 @@ export function CommandPalette({
             p.summary,
             p.folder_path,
             ...p.tags,
-            PAGE_CATEGORIES[p.category].label,
+            getCategory(p.category).label,
           ].join(" ")
         );
         return haystack.includes(normQ);
       })
       .slice(0, 12);
-  }, [pages, query]);
+  }, [getCategory, pages, query]);
 
   const filteredPins = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -211,7 +211,7 @@ export function CommandPalette({
           ) : (
             <div className="space-y-0.5">
               {filteredPages.map((page) => {
-                const cat = PAGE_CATEGORIES[page.category];
+                const cat = getCategory(page.category);
                 return (
                   <button
                     key={page.id}
@@ -240,7 +240,8 @@ export function CommandPalette({
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-medium ${cat.badgeClass}`}
+                      className="shrink-0 rounded border px-2 py-0.5 text-[11px] font-medium"
+                      style={getCategoryBadgeStyle(cat.color)}
                     >
                       {cat.label}
                     </span>
