@@ -2,13 +2,30 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Link2, MapPin, Plus, Search, ShieldAlert, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Link2,
+  MapPin,
+  Maximize2,
+  Plus,
+  Search,
+  ShieldAlert,
+  X,
+} from "lucide-react";
 import {
   getCategoryBadgeStyle,
   PIN_TYPES,
 } from "@/lib/data/infobox-templates";
-import type { MapPin as MapPinType, WikiPage } from "@/lib/data/types";
+import type {
+  CustomInfoboxField,
+  InfoboxGalleryImage,
+  MapPin as MapPinType,
+  WikiPage,
+} from "@/lib/data/types";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
+import { LightboxModal } from "@/components/wiki/LightboxModal";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
 
@@ -23,6 +40,61 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
   const [pinPickerOpen, setPinPickerOpen] = useState(false);
   const [pinSearch, setPinSearch] = useState("");
   const [linkingPinId, setLinkingPinId] = useState<string | null>(null);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+
+  const infoboxImages = useMemo(() => {
+    const imgs: { label: string; url: string }[] = [];
+    if (page.cover_image_url) {
+      imgs.push({ label: "Principal", url: page.cover_image_url });
+    }
+    const extra = Array.isArray(page.infobox_data?.gallery_images)
+      ? (page.infobox_data.gallery_images as InfoboxGalleryImage[])
+      : [];
+    for (const item of extra) {
+      if (item?.url?.trim() && item.url.trim() !== page.cover_image_url) {
+        imgs.push({
+          label: item.label?.trim() || `Imagem ${imgs.length + 1}`,
+          url: item.url.trim(),
+        });
+      }
+    }
+    return imgs;
+  }, [page.cover_image_url, page.infobox_data?.gallery_images]);
+
+  const safeImageIdx = Math.min(activeImageIndex, Math.max(0, infoboxImages.length - 1));
+  const activeImage = infoboxImages[safeImageIdx] ?? null;
+
+  const customSections = useMemo(() => {
+    const rawFields = Array.isArray(page.infobox_data?.custom_fields)
+      ? (page.infobox_data.custom_fields as CustomInfoboxField[])
+      : [];
+
+    const groups: { title: string | null; rows: CustomInfoboxField[] }[] = [
+      { title: null, rows: [] },
+    ];
+
+    for (const row of rawFields) {
+      if (!row?.label?.trim()) continue;
+      if (row.value === "__section__") {
+        groups.push({ title: row.label.trim(), rows: [] });
+      } else if (row.value?.trim()) {
+        groups[groups.length - 1].rows.push(row);
+      }
+    }
+
+    return groups.filter((g) => g.title !== null || g.rows.length > 0);
+  }, [page.infobox_data?.custom_fields]);
+
+  const toggleSection = (title: string) => {
+    setCollapsedSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      return next;
+    });
+  };
 
   const meta = getCategory(page.category);
   const templateFieldKeys = useMemo(
@@ -119,14 +191,49 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
         </span>
       </div>
 
-      {page.cover_image_url && (
+      {activeImage && (
         <div className="border-b bg-black/20" style={{ borderColor: "var(--border-subtle)" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={page.cover_image_url}
-            alt={page.title}
-            className="max-h-56 w-full object-cover"
-          />
+          {infoboxImages.length > 1 && (
+            <div
+              className="flex items-center gap-1 overflow-x-auto border-b px-2 pt-1.5"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {infoboxImages.map((img, idx) => (
+                <button
+                  key={`${img.label}-${idx}`}
+                  type="button"
+                  onClick={() => setActiveImageIndex(idx)}
+                  className={`shrink-0 whitespace-nowrap rounded-t border-x border-t px-2.5 py-1 text-[11px] font-medium transition ${
+                    idx === safeImageIdx
+                      ? "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-amber-400"
+                      : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {img.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setLightboxIndex(safeImageIdx)}
+            className="group relative block w-full text-left"
+            title="Clique para ampliar imagem"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={activeImage.url}
+              alt={activeImage.label || page.title}
+              className="max-h-56 w-full object-cover"
+            />
+            <span className="absolute right-2 top-2 rounded-md bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100">
+              <Maximize2 className="h-3 w-3" />
+            </span>
+          </button>
         </div>
       )}
 
@@ -138,7 +245,7 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
       )}
 
       <div className="divide-y text-xs" style={{ borderColor: "var(--border-subtle)" }}>
-        {entries.length === 0 && customFields.length === 0 ? (
+        {entries.length === 0 && customSections.length === 0 ? (
           <div className="px-4 py-3 text-[var(--text-muted)]">
             Sem ficha técnica preenchida.
           </div>
@@ -158,20 +265,45 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
                 </span>
               </div>
             ))}
-            {customFields.map((row, idx) => (
-              <div
-                key={`${row.label}-${idx}`}
-                className="grid grid-cols-5 gap-2 px-4 py-2"
-                style={{ borderColor: "var(--border-subtle)" }}
-              >
-                <span className="col-span-2 font-semibold text-[var(--text-muted)]">
-                  {row.label}
-                </span>
-                <span className="col-span-3 text-[var(--text-primary)]">
-                  <WikilinkText text={row.value} pages={pages} />
-                </span>
-              </div>
-            ))}
+            {customSections.map((group, gIdx) => {
+              const isCollapsed = group.title
+                ? collapsedSections.has(group.title)
+                : false;
+              return (
+                <React.Fragment key={`${group.title ?? "extra"}-${gIdx}`}>
+                  {group.title && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(group.title!)}
+                      className="flex w-full items-center justify-between px-4 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-amber-400 transition hover:bg-[var(--bg-hover)]"
+                      style={{ backgroundColor: "var(--bg-elevated)" }}
+                    >
+                      <span>{group.title}</span>
+                      {isCollapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                  {!isCollapsed &&
+                    group.rows.map((row, idx) => (
+                      <div
+                        key={`${row.label}-${idx}`}
+                        className="grid grid-cols-5 gap-2 px-4 py-2"
+                        style={{ borderColor: "var(--border-subtle)" }}
+                      >
+                        <span className="col-span-2 font-semibold text-[var(--text-muted)]">
+                          {row.label}
+                        </span>
+                        <span className="col-span-3 text-[var(--text-primary)]">
+                          <WikilinkText text={row.value} pages={pages} />
+                        </span>
+                      </div>
+                    ))}
+                </React.Fragment>
+              );
+            })}
           </>
         )}
       </div>
@@ -318,6 +450,13 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
           </div>
         )
       )}
+      <LightboxModal
+        items={infoboxImages.map((img) => ({ url: img.url, caption: img.label }))}
+        activeIndex={lightboxIndex}
+        pages={pages}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+      />
     </aside>
   );
 }

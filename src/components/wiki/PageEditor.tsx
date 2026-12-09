@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Bold,
@@ -9,6 +10,7 @@ import {
   Heading2,
   ImagePlus,
   Italic,
+  LayoutGrid,
   Link2,
   List,
   PenLine,
@@ -16,7 +18,9 @@ import {
   Save,
   ShieldAlert,
   Sparkles,
+  Table2,
   Trash2,
+  X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import {
@@ -26,10 +30,28 @@ import {
 import type {
   CustomInfoboxField,
   InfoboxData,
+  InfoboxGalleryImage,
   PageCategory,
   PageInput,
   WikiPage,
 } from "@/lib/data/types";
+import type { RichBlockKind } from "@/components/wiki/RichBlockBuilderModal";
+
+const TableBuilderModal = dynamic(
+  () =>
+    import("@/components/wiki/TableBuilderModal").then(
+      (mod) => mod.TableBuilderModal
+    ),
+  { ssr: false }
+);
+
+const RichBlockBuilderModal = dynamic(
+  () =>
+    import("@/components/wiki/RichBlockBuilderModal").then(
+      (mod) => mod.RichBlockBuilderModal
+    ),
+  { ssr: false }
+);
 import { canCreateSpoiler, canManageCategories } from "@/lib/permissions";
 import { CategoryFormModal } from "@/components/wiki/CategoryManagerModal";
 import {
@@ -69,10 +91,37 @@ interface EditorDraft {
   isSpoiler: boolean;
   infoboxData: InfoboxData;
   customFields: CustomInfoboxField[];
+  galleryImages?: InfoboxGalleryImage[];
   contentMd: string;
   changeNote: string;
   savedAt: string;
 }
+
+interface SlashCommandItem {
+  id: string;
+  label: string;
+  description: string;
+  action: "table" | "image" | RichBlockKind;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  { id: "tabela", label: "Tabela", description: "Construtor visual de linhas e colunas", action: "table" },
+  { id: "imagem", label: "Imagem / GIF", description: "URL externa (0 bytes) ou upload WebP", action: "image" },
+  { id: "galeria", label: "Galeria de Figuras", description: "Cards lado a lado com legenda e zoom", action: "gallery" },
+  { id: "abas", label: "Abas (Tabs)", description: "Alternar seções dentro da página", action: "tabs" },
+  { id: "recolhivel", label: "Seção Recolhível / Spoiler", description: "Acordeão expansível", action: "spoiler" },
+  { id: "colunas", label: "Colunas (2 ou 3)", description: "Layout lado a lado", action: "columns" },
+  { id: "radar", label: "Gráfico de Radar", description: "Pentágono/hexágono de atributos", action: "radar" },
+  { id: "grafico", label: "Gráfico (Barras / Pizza / Linha)", description: "Visualização de dados", action: "chart" },
+  { id: "medidores", label: "Barras / Medidores", description: "Reputação, poder ou progresso", action: "meters" },
+  { id: "arvore", label: "Árvore / Diagrama", description: "Hierarquia com [[Wikilinks]]", action: "tree" },
+  { id: "statblock", label: "Statblock de RPG", description: "Ficha compacta estilo livro", action: "statblock" },
+  { id: "timeline", label: "Linha do Tempo", description: "Marcos cronológicos", action: "timeline" },
+  { id: "vinculos", label: "Relacionamentos / Vínculos", description: "Cards com retrato e relação", action: "relations" },
+  { id: "citacao", label: "Citação de Lore", description: "Caixa pergaminho com autor", action: "lore" },
+  { id: "submapa", label: "Sub-mapa Local", description: "Mapa clicável com pins", action: "submap" },
+  { id: "badge", label: "Badge / Tecla / Spoiler Inline", description: "Pílulas coloridas e teclas", action: "inline" },
+];
 
 function getDraftStorageKey(pageId?: string): string {
   return `wiki_editor_draft_v1:${pageId ?? "new"}`;
@@ -120,17 +169,35 @@ export function PageEditor({
   const [customFields, setCustomFields] = useState<CustomInfoboxField[]>(
     existingPage?.infobox_data?.custom_fields ?? []
   );
+  const [galleryImages, setGalleryImages] = useState<InfoboxGalleryImage[]>(
+    Array.isArray(existingPage?.infobox_data?.gallery_images)
+      ? existingPage.infobox_data.gallery_images
+      : []
+  );
   const [contentMd, setContentMd] = useState(
     existingPage?.content_md ??
-      `# ${initialTitle || "Nova Página"}\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas.\n\n## Detalhes\n- \n`
+      `## Visão Geral\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas ou digite \`/\` no início de uma linha para inserir tabelas, imagens, gráficos e blocos.\n\n## Detalhes\n- \n`
   );
   const [changeNote, setChangeNote] = useState("");
   const [viewMode, setViewMode] = useState<"edit" | "split" | "preview">("split");
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingInlineImage, setUploadingInlineImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [draftHydrated, setDraftHydrated] = useState(false);
+  const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [richModalKind, setRichModalKind] = useState<RichBlockKind | null>(null);
+  const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [inlineImgUrl, setInlineImgUrl] = useState("");
+  const [inlineImgCaption, setInlineImgCaption] = useState("");
+  const [inlineImgAlign, setInlineImgAlign] = useState<"center" | "right" | "left">("center");
+  const [inlineImgWidth, setInlineImgWidth] = useState("");
+  const [slashTrigger, setSlashTrigger] = useState<{
+    query: string;
+    startIndex: number;
+  } | null>(null);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
 
   const draftKey = useMemo(
     () => getDraftStorageKey(existingPage?.id),
@@ -161,6 +228,9 @@ export function PageEditor({
         if (Array.isArray(draft.customFields)) {
           setCustomFields(draft.customFields);
         }
+        if (Array.isArray(draft.galleryImages)) {
+          setGalleryImages(draft.galleryImages);
+        }
         if (typeof draft.contentMd === "string") setContentMd(draft.contentMd);
         if (typeof draft.changeNote === "string") setChangeNote(draft.changeNote);
         setDraftRestored(true);
@@ -187,6 +257,7 @@ export function PageEditor({
           isSpoiler,
           infoboxData,
           customFields,
+          galleryImages,
           contentMd,
           changeNote,
           savedAt: new Date().toISOString(),
@@ -210,6 +281,7 @@ export function PageEditor({
     isSpoiler,
     infoboxData,
     customFields,
+    galleryImages,
     contentMd,
     changeNote,
   ]);
@@ -229,9 +301,14 @@ export function PageEditor({
     setIsSpoiler(existingPage?.is_spoiler ?? false);
     setInfoboxData(existingPage?.infobox_data ?? {});
     setCustomFields(existingPage?.infobox_data?.custom_fields ?? []);
+    setGalleryImages(
+      Array.isArray(existingPage?.infobox_data?.gallery_images)
+        ? existingPage.infobox_data.gallery_images
+        : []
+    );
     setContentMd(
       existingPage?.content_md ??
-        `# ${initialTitle || "Nova Página"}\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas.\n\n## Detalhes\n- \n`
+        `## Visão Geral\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas ou digite \`/\` no início de uma linha para inserir tabelas, imagens, gráficos e blocos.\n\n## Detalhes\n- \n`
     );
     setChangeNote("");
     setDraftRestored(false);
@@ -365,6 +442,70 @@ export function PageEditor({
 
   const categoryMeta = getCategory(category);
 
+  const slashMatches = useMemo(() => {
+    if (!slashTrigger) return [];
+    const q = slashTrigger.query
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+    if (!q) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (cmd) =>
+        cmd.id.includes(q) ||
+        cmd.label
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .includes(q) ||
+        cmd.description
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .includes(q)
+    );
+  }, [slashTrigger]);
+
+  const insertSnippetAtCursor = (snippet: string, replaceStart?: number) => {
+    const el = textareaRef.current;
+    const cursor = el ? el.selectionStart ?? contentMd.length : contentMd.length;
+    const start = replaceStart !== undefined ? replaceStart : cursor;
+    const end = el ? el.selectionEnd ?? cursor : cursor;
+    const nextValue = `${contentMd.slice(0, start)}${snippet}${contentMd.slice(end)}`;
+    setContentMd(nextValue);
+    requestAnimationFrame(() => {
+      if (el) {
+        el.focus();
+        const pos = start + snippet.length;
+        el.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
+  const executeSlashCommand = (cmd: SlashCommandItem) => {
+    if (slashTrigger && textareaRef.current) {
+      const cursor = textareaRef.current.selectionStart ?? contentMd.length;
+      const cleaned = `${contentMd.slice(0, slashTrigger.startIndex)}${contentMd.slice(
+        cursor
+      )}`;
+      setContentMd(cleaned);
+    }
+    setSlashTrigger(null);
+    setSlashActiveIndex(0);
+
+    if (cmd.action === "table") {
+      setTableModalOpen(true);
+    } else if (cmd.action === "image") {
+      setInlineImgUrl("");
+      setInlineImgCaption("");
+      setInlineImgAlign("center");
+      setInlineImgWidth("");
+      setImageModalOpen(true);
+    } else {
+      setRichModalKind(cmd.action);
+    }
+  };
+
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setContentMd(val);
@@ -379,6 +520,7 @@ export function PageEditor({
       });
       setInlineTagTrigger(null);
       setInlineTagActiveIndex(-1);
+      setSlashTrigger(null);
       return;
     }
 
@@ -391,9 +533,25 @@ export function PageEditor({
         startIndex: cursor - tagMatch[1].length,
       });
       setInlineTagActiveIndex(-1);
+      setSlashTrigger(null);
+      return;
+    }
+
+    setInlineTagTrigger(null);
+    setInlineTagActiveIndex(-1);
+
+    const lineStart = beforeCursor.lastIndexOf("\n") + 1;
+    const currentLineBeforeCursor = beforeCursor.slice(lineStart);
+    const slashMatch = /^\s*\/([a-zA-ZÀ-ÿ0-9-]*)$/.exec(currentLineBeforeCursor);
+    if (slashMatch) {
+      const slashCharIdx = beforeCursor.lastIndexOf("/");
+      setSlashTrigger({
+        query: slashMatch[1],
+        startIndex: slashCharIdx,
+      });
+      setSlashActiveIndex(0);
     } else {
-      setInlineTagTrigger(null);
-      setInlineTagActiveIndex(-1);
+      setSlashTrigger(null);
     }
   };
 
@@ -428,6 +586,32 @@ export function PageEditor({
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashTrigger && slashMatches.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashActiveIndex((prev) => (prev + 1) % slashMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashActiveIndex((prev) =>
+          prev <= 0 ? slashMatches.length - 1 : prev - 1
+        );
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const chosen = slashMatches[slashActiveIndex];
+        if (chosen) executeSlashCommand(chosen);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashTrigger(null);
+        return;
+      }
+    }
+
     if (!inlineTagTrigger || inlineTagSuggestions.length === 0) return;
 
     if (e.key === "ArrowDown") {
@@ -525,6 +709,50 @@ export function PageEditor({
     });
   };
 
+  const handleInlineImageFile = async (file: File) => {
+    const validationErr = validateImageFile(file, MAX_ARTICLE_IMAGE_SIZE_BYTES);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    setError(null);
+    setUploadingInlineImage(true);
+    try {
+      const res = await uploadImageAsset(file, "articles");
+      if (imageModalOpen) {
+        setInlineImgUrl(res.url);
+      } else {
+        const cleanName = file.name.replace(/\.[^/.]+$/, "");
+        insertSnippetAtCursor(`\n![${cleanName}](${res.url})\n`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao enviar imagem.");
+    } finally {
+      setUploadingInlineImage(false);
+    }
+  };
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imageItem = items.find((it) => it.type.startsWith("image/"));
+    if (imageItem) {
+      const file = imageItem.getAsFile();
+      if (file) {
+        e.preventDefault();
+        void handleInlineImageFile(file);
+      }
+    }
+  };
+
+  const handleTextareaDrop = (e: React.DragEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    const imageFile = files.find((f) => f.type.startsWith("image/"));
+    if (imageFile) {
+      e.preventDefault();
+      void handleInlineImageFile(imageFile);
+    }
+  };
+
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -554,11 +782,16 @@ export function PageEditor({
     setError(null);
     setSaving(true);
     try {
+      const cleanGallery = galleryImages
+        .map((g) => ({ label: g.label.trim(), url: g.url.trim() }))
+        .filter((g) => g.url.length > 0);
+
       const cleanInfobox: InfoboxData = {
         ...infoboxData,
         custom_fields: customFields.filter(
           (f) => f.label.trim() && f.value.trim()
         ),
+        gallery_images: cleanGallery.length > 0 ? cleanGallery : undefined,
       };
 
       const payload: PageInput = {
@@ -922,6 +1155,44 @@ export function PageEditor({
                 <Sparkles className="h-3.5 w-3.5 text-sky-400" />
                 Callout
               </button>
+              <button
+                type="button"
+                onClick={() => setTableModalOpen(true)}
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
+                title="Construtor visual de tabela"
+              >
+                <Table2 className="h-3.5 w-3.5 text-emerald-400" />
+                Tabela
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInlineImgUrl("");
+                  setInlineImgCaption("");
+                  setInlineImgAlign("center");
+                  setInlineImgWidth("");
+                  setImageModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
+                title="Inserir imagem ou GIF no texto"
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-purple-400" />
+                Imagem
+              </button>
+              <button
+                type="button"
+                onClick={() => setRichModalKind("gallery")}
+                className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-400 hover:bg-amber-500/20"
+                title="Inserir galeria, abas, gráficos, statblock, timeline, sub-mapa... (ou digite / no texto)"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                + Inserir
+              </button>
+              {uploadingInlineImage && (
+                <span className="px-2 text-[11px] text-amber-400">
+                  Enviando imagem...
+                </span>
+              )}
             </div>
 
             <div className="flex rounded-lg border p-0.5 text-xs" style={{ borderColor: "var(--border-subtle)" }}>
@@ -970,7 +1241,9 @@ export function PageEditor({
                   value={contentMd}
                   onChange={handleTextareaChange}
                   onKeyDown={handleTextareaKeyDown}
-                  placeholder="Digite em Markdown... Use [[ para wikilinks ou # para sugerir tags."
+                  onPaste={handleTextareaPaste}
+                  onDrop={handleTextareaDrop}
+                  placeholder="Digite em Markdown... Use / para blocos (tabela, galeria, gráfico, abas), [[ para links, # para tags ou Ctrl+V para colar imagens."
                   className="font-mono-code min-h-[480px] w-full flex-1 resize-none bg-transparent p-4 text-xs leading-relaxed outline-none"
                 />
 
@@ -1011,6 +1284,54 @@ export function PageEditor({
                     className="absolute bottom-3 left-3"
                   />
                 )}
+
+                {!wikiTrigger &&
+                  !inlineTagTrigger &&
+                  slashTrigger &&
+                  slashMatches.length > 0 && (
+                    <div
+                      className="absolute bottom-3 left-3 z-30 w-80 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border shadow-2xl"
+                      style={{
+                        backgroundColor: "var(--bg-elevated)",
+                        borderColor: "var(--border-subtle)",
+                      }}
+                    >
+                      <div
+                        className="flex items-center justify-between border-b px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                        style={{ borderColor: "var(--border-subtle)" }}
+                      >
+                        <span>Inserir Bloco (/)</span>
+                        <span className="font-normal normal-case">
+                          ↑↓ Enter · Esc
+                        </span>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto p-1">
+                        {slashMatches.map((cmd, idx) => (
+                          <button
+                            key={cmd.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              executeSlashCommand(cmd);
+                            }}
+                            onMouseEnter={() => setSlashActiveIndex(idx)}
+                            className={`flex w-full flex-col rounded-lg px-2.5 py-1.5 text-left transition ${
+                              idx === slashActiveIndex
+                                ? "bg-[var(--accent-soft)] text-amber-400"
+                                : "hover:bg-[var(--bg-hover)]"
+                            }`}
+                          >
+                            <span className="text-xs font-semibold">
+                              {cmd.label}
+                            </span>
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {cmd.description}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
 
@@ -1075,22 +1396,158 @@ export function PageEditor({
               <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-muted)]">
-                    Campos Extras
+                    Abas de Imagem Extras (Infobox)
                   </span>
                   <button
                     type="button"
                     onClick={() =>
-                      setCustomFields((prev) => [...prev, { label: "", value: "" }])
+                      setGalleryImages((prev) => [
+                        ...prev,
+                        { label: `Forma ${prev.length + 2}`, url: "" },
+                      ])
                     }
                     className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
                   >
                     <Plus className="h-3 w-3" />
-                    Adicionar
+                    Aba de Imagem
                   </button>
                 </div>
 
+                {galleryImages.length > 0 && (
+                  <div className="space-y-2">
+                    {galleryImages.map((img, idx) => (
+                      <div key={idx} className="flex gap-1.5">
+                        <input
+                          value={img.label}
+                          onChange={(e) =>
+                            setGalleryImages((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, label: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Rótulo"
+                          className="w-1/3 rounded border px-2 py-1 text-xs outline-none"
+                          style={{
+                            backgroundColor: "var(--bg-canvas)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        />
+                        <input
+                          value={img.url}
+                          onChange={(e) =>
+                            setGalleryImages((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, url: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="URL da imagem/GIF"
+                          className="w-2/3 rounded border px-2 py-1 text-xs outline-none"
+                          style={{
+                            backgroundColor: "var(--bg-canvas)",
+                            borderColor: "var(--border-subtle)",
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGalleryImages((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">
+                    Campos Extras
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomFields((prev) => [
+                          ...prev,
+                          { label: "Nova Seção", value: "__section__" },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:underline"
+                      title="Adicionar cabeçalho de seção recolhível"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Seção
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomFields((prev) => [
+                          ...prev,
+                          { label: "Poder", value: "[bar:80/100|amber]" },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-emerald-400 hover:underline"
+                      title="Adicionar campo com barra/medidor"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Barra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomFields((prev) => [...prev, { label: "", value: "" }])
+                      }
+                      className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Campo
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-2">
-                  {customFields.map((cf, idx) => (
+                  {customFields.map((cf, idx) =>
+                    cf.value === "__section__" ? (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-1.5 rounded border border-sky-500/30 bg-sky-500/10 px-2 py-1"
+                      >
+                        <span className="text-[10px] font-bold uppercase text-sky-400">
+                          Seção:
+                        </span>
+                        <input
+                          value={cf.label}
+                          onChange={(e) =>
+                            setCustomFields((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, label: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Nome da seção"
+                          className="min-w-0 flex-1 bg-transparent text-xs font-semibold outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCustomFields((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
                     <div key={idx} className="flex gap-1.5">
                       <input
                         value={cf.label}
@@ -1143,7 +1600,8 @@ export function PageEditor({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  ))}
+                    )
+                  )}
                 </div>
               </div>
             </div>
@@ -1186,6 +1644,156 @@ export function PageEditor({
         setCategory(created.id);
       }}
     />
+
+    {tableModalOpen && (
+      <TableBuilderModal
+        open={tableModalOpen}
+        onClose={() => setTableModalOpen(false)}
+        onInsert={(md) => insertSnippetAtCursor(md)}
+      />
+    )}
+
+    {richModalKind !== null && (
+      <RichBlockBuilderModal
+        open={richModalKind !== null}
+        initialKind={richModalKind}
+        pages={pages}
+        onClose={() => setRichModalKind(null)}
+        onInsert={(md) => insertSnippetAtCursor(md)}
+      />
+    )}
+
+    {imageModalOpen && (
+      <div
+        className="fixed inset-0 z-[1260] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        onClick={() => setImageModalOpen(false)}
+      >
+        <div
+          className="w-full max-w-md space-y-3 rounded-2xl border p-5 shadow-2xl"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-base font-bold">
+              Inserir Imagem / GIF no Texto
+            </h3>
+            <button
+              type="button"
+              onClick={() => setImageModalOpen(false)}
+              className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300">
+            <strong>Economize espaço:</strong> prefira colar URL externa (0 bytes no banco). Uploads locais são convertidos em WebP compacto (GIFs até 500 KB).
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                value={inlineImgUrl}
+                onChange={(e) => setInlineImgUrl(e.target.value)}
+                placeholder="https://... (URL da imagem/GIF)"
+                className="flex-1 rounded-lg border px-3 py-2 outline-none focus:border-amber-500"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              />
+              <label
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-3 py-2 hover:bg-[var(--bg-hover)]"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <ImagePlus className="h-3.5 w-3.5 text-amber-500" />
+                <span>{uploadingInlineImage ? "..." : "Upload"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleInlineImageFile(f);
+                  }}
+                />
+              </label>
+            </div>
+
+            <input
+              value={inlineImgCaption}
+              onChange={(e) => setInlineImgCaption(e.target.value)}
+              placeholder="Legenda opcional abaixo da imagem"
+              className="w-full rounded-lg border px-3 py-2 outline-none focus:border-amber-500"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-subtle)",
+              }}
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={inlineImgAlign}
+                onChange={(e) =>
+                  setInlineImgAlign(e.target.value as "center" | "right" | "left")
+                }
+                className="rounded-lg border px-2.5 py-2"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                <option value="center">Centralizada</option>
+                <option value="right">À direita (texto ao redor)</option>
+                <option value="left">À esquerda (texto ao redor)</option>
+              </select>
+              <input
+                type="number"
+                value={inlineImgWidth}
+                onChange={(e) => setInlineImgWidth(e.target.value)}
+                placeholder="Largura px (ex: 260)"
+                className="rounded-lg border px-2.5 py-2 outline-none"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setImageModalOpen(false)}
+              className="rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={!inlineImgUrl.trim() || uploadingInlineImage}
+              onClick={() => {
+                const metaParts = [inlineImgCaption.trim() || "Imagem"];
+                if (inlineImgAlign !== "center") metaParts.push(inlineImgAlign);
+                if (inlineImgWidth.trim()) metaParts.push(inlineImgWidth.trim());
+                insertSnippetAtCursor(
+                  `\n![${metaParts.join("|")}](${inlineImgUrl.trim()})\n`
+                );
+                setImageModalOpen(false);
+              }}
+              className="rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+            >
+              Inserir Imagem
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     </>
   );
 }

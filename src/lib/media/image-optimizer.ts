@@ -8,13 +8,18 @@ export interface OptimizedImageResult {
 
 export const MAX_MAP_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_ARTICLE_IMAGE_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
+export const MAX_SUBMAP_IMAGE_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
+export const MAX_GIF_IMAGE_SIZE_BYTES = 512 * 1024; // 512 KB
 
 export function validateImageFile(file: File, maxBytes: number): string | null {
   if (!file.type.startsWith("image/")) {
-    return "O arquivo selecionado não é uma imagem válida (use PNG, JPG ou WebP).";
+    return "O arquivo selecionado não é uma imagem válida (use PNG, JPG, WebP ou GIF).";
+  }
+  if (file.type === "image/gif" && file.size > MAX_GIF_IMAGE_SIZE_BYTES) {
+    return "GIFs maiores que 500 KB consomem muito espaço gratuito. Para GIFs pesados, cole um link externo (Imgur/Discord/Catbox — 0 bytes no banco).";
   }
   if (file.size > maxBytes) {
-    const maxMb = (maxBytes / (1024 * 1024)).toFixed(0);
+    const maxMb = (maxBytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "");
     return `A imagem ultrapassa o limite de ${maxMb} MB para preservar o espaço gratuito.`;
   }
   return null;
@@ -39,6 +44,17 @@ export async function optimizeImageForStorage(
     image.onerror = () => reject(new Error("Falha ao decodificar imagem."));
     image.src = dataUrl;
   });
+
+  // Preserva o arquivo original em GIFs para não perder a animação
+  if (file.type === "image/gif") {
+    return {
+      blob: file,
+      dataUrl,
+      width: img.width,
+      height: img.height,
+      mimeType: "image/gif",
+    };
+  }
 
   const scale = img.width > maxWidth ? maxWidth / img.width : 1;
   const targetWidth = Math.max(1, Math.round(img.width * scale));

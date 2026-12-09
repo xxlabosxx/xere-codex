@@ -666,12 +666,17 @@ export const supabaseRepository = {
     });
   },
 
-  async uploadAsset(blob: Blob, folder: "maps" | "covers"): Promise<string> {
+  async uploadAsset(
+    blob: Blob,
+    folder: "maps" | "covers" | "articles",
+    mimeType = "image/webp"
+  ): Promise<string> {
     const supabase = createClient();
-    const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
+    const ext = mimeType === "image/gif" ? "gif" : "webp";
+    const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error } = await supabase.storage
       .from("wiki-assets")
-      .upload(path, blob, { contentType: "image/webp", upsert: false });
+      .upload(path, blob, { contentType: mimeType, upsert: false });
     if (error) throw new Error(error.message);
     return path;
   },

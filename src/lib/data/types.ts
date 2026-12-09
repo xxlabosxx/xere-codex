@@ -53,6 +53,11 @@ export interface CustomInfoboxField {
   value: string;
 }
 
+export interface InfoboxGalleryImage {
+  label: string;
+  url: string;
+}
+
 export interface InfoboxData {
   // location
   region?: string;
@@ -91,7 +96,8 @@ export interface InfoboxData {
   subtype?: string;
   status?: string;
   custom_fields?: CustomInfoboxField[];
-  [key: string]: string | CustomInfoboxField[] | undefined;
+  gallery_images?: InfoboxGalleryImage[];
+  [key: string]: string | CustomInfoboxField[] | InfoboxGalleryImage[] | undefined;
 }
 
 export interface WikiSettings {

@@ -30,9 +30,38 @@ export function slugify(input: string): string {
 }
 
 function stripCodeBlocks(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`[^`\n]+`/g, " ");
+  // Remove blocos de código comuns (3+ crases), preservando blocos interativos (`wiki-*`)
+  // para que [[wikilinks]] e #tags dentro deles continuem indexados no grafo e backlinks.
+  const lines = markdown.split(/\r?\n/);
+  const kept: string[] = [];
+  let closingFence: string | null = null;
+  let skipping = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!closingFence) {
+      const openMatch = /^(`{3,})(.*)$/.exec(trimmed);
+      if (openMatch) {
+        const fence = openMatch[1];
+        const lang = openMatch[2].trim().toLowerCase();
+        closingFence = fence;
+        skipping = !lang.startsWith("wiki-");
+        if (!skipping) kept.push(line);
+        continue;
+      }
+      kept.push(line);
+    } else {
+      if (trimmed === closingFence || new RegExp(`^${closingFence}\\s*$`).test(trimmed)) {
+        if (!skipping) kept.push(line);
+        closingFence = null;
+        skipping = false;
+        continue;
+      }
+      if (!skipping) kept.push(line);
+    }
+  }
+
+  return kept.join("\n").replace(/`[^`\n]+`/g, " ");
 }
 
 export function extractWikilinks(markdown: string): ExtractedWikilink[] {
@@ -94,6 +123,13 @@ export function extractAllPageWikilinks(
             const rec = item as { label?: unknown; value?: unknown };
             if (typeof rec.label === "string") parts.push(rec.label);
             if (typeof rec.value === "string") parts.push(rec.value);
+          }
+        }
+      } else if (key === "gallery_images" && Array.isArray(val)) {
+        for (const item of val) {
+          if (item && typeof item === "object") {
+            const rec = item as { label?: unknown };
+            if (typeof rec.label === "string") parts.push(rec.label);
           }
         }
       } else if (typeof val === "string" && val.trim()) {

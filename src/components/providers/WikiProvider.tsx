@@ -92,8 +92,8 @@ export interface WikiContextValue {
   // Maps & Pins
   uploadImageAsset: (
     file: File,
-    folder: "maps" | "covers"
-  ) => Promise<{ url: string; width: number; height: number }>;
+    folder: "maps" | "covers" | "articles"
+  ) => Promise<{ url: string; width: number; height: number; sizeBytes: number }>;
   uploadPrimaryMap: (payload: {
     name: string;
     description: string;
@@ -682,10 +682,10 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadImageAsset = useCallback(
-    async (file: File, folder: "maps" | "covers") => {
+    async (file: File, folder: "maps" | "covers" | "articles") => {
       const optimized = await optimizeImageForStorage(file, {
-        maxWidth: folder === "maps" ? 3000 : 1200,
-        quality: folder === "maps" ? 0.85 : 0.82,
+        maxWidth: folder === "maps" ? 3000 : folder === "articles" ? 1000 : 1200,
+        quality: folder === "maps" ? 0.85 : folder === "articles" ? 0.78 : 0.82,
       });
 
       if (!supabaseEnabled) {
@@ -693,11 +693,16 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
           url: optimized.dataUrl,
           width: optimized.width,
           height: optimized.height,
+          sizeBytes: optimized.blob.size,
         };
       }
 
-      const path = await supabaseRepository.uploadAsset(optimized.blob, folder);
-      if (folder === "covers") {
+      const path = await supabaseRepository.uploadAsset(
+        optimized.blob,
+        folder,
+        optimized.mimeType
+      );
+      if (folder === "covers" || folder === "articles") {
         const supabase = createClient();
         const { data } = await supabase.storage
           .from("wiki-assets")
@@ -706,12 +711,14 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
           url: data?.signedUrl ?? path,
           width: optimized.width,
           height: optimized.height,
+          sizeBytes: optimized.blob.size,
         };
       }
       return {
         url: path,
         width: optimized.width,
         height: optimized.height,
+        sizeBytes: optimized.blob.size,
       };
     },
     [supabaseEnabled]
