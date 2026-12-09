@@ -38,6 +38,7 @@ import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
 import { optimizeImageForStorage } from "@/lib/media/image-optimizer";
 import {
   computeMovedFolderPath,
+  isPathInsideFolder,
   remapPageFolderPath,
 } from "@/lib/folders/folder-tree";
 
@@ -85,6 +86,7 @@ export interface WikiContextValue {
   restorePage: (pageId: string) => Promise<void>;
   movePageToFolder: (pageId: string, targetFolderPath: string) => Promise<void>;
   moveFolder: (sourceFolderPath: string, targetParentPath: string) => Promise<void>;
+  deleteFolder: (folderPath: string) => Promise<void>;
   revertPageToRevision: (pageId: string, revision: PageRevision) => Promise<WikiPage>;
   setSpoilerAccess: (pageId: string, userIds: string[]) => Promise<void>;
   // Maps & Pins
@@ -509,8 +511,20 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
       }
       if (!currentUser) throw new Error("Usuário não autenticado.");
       const target = pages.find((p) => p.id === pageId);
+      setSbData((prev) => {
+        const removed = prev.pages.find((p) => p.id === pageId);
+        const nextSnapshot = {
+          ...prev,
+          pages: prev.pages.filter((p) => p.id !== pageId),
+          deletedPages: removed
+            ? [{ ...removed, deleted_at: new Date().toISOString() }, ...prev.deletedPages]
+            : prev.deletedPages,
+        };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
       await supabaseRepository.softDeletePage(currentUser.id, pageId, target?.title ?? "");
-      await refresh();
+      await refresh(true);
     },
     [currentUser, demoState, pages, refresh, supabaseEnabled]
   );
@@ -591,6 +605,30 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
         targetParentPath,
         pages
       );
+      await refresh(true);
+    },
+    [currentUser, demoState, pages, refresh, supabaseEnabled]
+  );
+
+  const deleteFolder = useCallback(
+    async (folderPath: string) => {
+      if (!supabaseEnabled) {
+        setDemoState(demoActions.deleteFolder(demoState, folderPath));
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      const now = new Date().toISOString();
+      setSbData((prev) => {
+        const nextPages = prev.pages.map((p) =>
+          isPathInsideFolder(p.folder_path, folderPath)
+            ? { ...p, folder_path: "/", updated_by: currentUser.id, updated_at: now }
+            : p
+        );
+        const nextSnapshot = { ...prev, pages: nextPages };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
+      await supabaseRepository.deleteFolder(currentUser.id, folderPath, pages);
       await refresh(true);
     },
     [currentUser, demoState, pages, refresh, supabaseEnabled]
@@ -989,6 +1027,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     restorePage,
     movePageToFolder,
     moveFolder,
+    deleteFolder,
     revertPageToRevision,
     setSpoilerAccess,
     uploadImageAsset,

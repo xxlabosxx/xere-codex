@@ -29,6 +29,7 @@ import {
 } from "@/lib/markdown/wikilinks";
 import {
   computeMovedFolderPath,
+  isPathInsideFolder,
   remapPageFolderPath,
 } from "@/lib/folders/folder-tree";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
@@ -497,6 +498,50 @@ export const demoActions = {
         moved_folder: sourceFolderPath,
         to: newFolderPath,
         count: movedCount,
+      }),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  deleteFolder(state: LocalStoreState, folderPath: string): LocalStoreState {
+    const user = getCurrentUser(state);
+    if (!user || user.status !== "active") {
+      throw new Error("Você não tem permissão para excluir pastas.");
+    }
+
+    const normalized = normalizeFolderPath(folderPath);
+    if (normalized === "/") return state;
+
+    const now = new Date().toISOString();
+    let movedCount = 0;
+
+    const nextPages = state.pages.map((p) => {
+      if (p.deleted_at !== null) return p;
+      if (!isPathInsideFolder(p.folder_path, normalized)) return p;
+
+      const allowedUsers = state.spoilerAccess
+        .filter((s) => s.page_id === p.id)
+        .map((s) => s.user_id);
+      if (!canEditPage(user, p, allowedUsers)) return p;
+
+      movedCount += 1;
+      return {
+        ...p,
+        folder_path: "/",
+        updated_by: user.id,
+        updated_at: now,
+      };
+    });
+
+    if (movedCount === 0) return state;
+
+    const nextState: LocalStoreState = {
+      ...state,
+      pages: nextPages,
+      auditLogs: appendAudit(state, user.id, "page.updated", "page", null, {
+        deleted_folder: normalized,
+        moved_to_root: movedCount,
       }),
     };
     saveDemoStore(nextState);

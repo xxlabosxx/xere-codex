@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -44,6 +45,7 @@ import type { WikiCategory, WikiPage } from "@/lib/data/types";
 import {
   canAccessWiki,
   canDeleteCategory,
+  canDeleteEntity,
   canManageCategories,
   isStaff,
 } from "@/lib/permissions";
@@ -54,6 +56,7 @@ import {
 import {
   canDropFolderInto,
   computeMovedFolderPath,
+  isPathInsideFolder,
   remapPageFolderPath,
 } from "@/lib/folders/folder-tree";
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
@@ -224,12 +227,19 @@ function folderExistsInTree(root: FolderNode, targetPath: string | null): boolea
   return true;
 }
 
+type PendingTreeDelete =
+  | { type: "folder"; path: string; name: string; pagesCount: number }
+  | { type: "page"; page: WikiPage };
+
 function FolderTreeBranch({
   node,
   activeSlug,
   depth = 0,
+  canDeletePages,
   selectedFolderPath,
   onSelectFolder,
+  onRequestDeleteFolder,
+  onRequestDeletePage,
   creatingFolder,
   newFolderName,
   onChangeNewFolderName,
@@ -247,8 +257,11 @@ function FolderTreeBranch({
   node: FolderNode;
   activeSlug?: string;
   depth?: number;
+  canDeletePages: boolean;
   selectedFolderPath: string | null;
   onSelectFolder: (path: string | null) => void;
+  onRequestDeleteFolder: (folderPath: string, folderName: string) => void;
+  onRequestDeletePage: (page: WikiPage) => void;
   creatingFolder: boolean;
   newFolderName: string;
   onChangeNewFolderName: (val: string) => void;
@@ -329,7 +342,7 @@ function FolderTreeBranch({
               }
             }
           }}
-          className={`flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs transition active:cursor-grabbing ${
+          className={`group/folder flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs transition active:cursor-grabbing ${
             isFolderDropTarget
               ? "bg-amber-500/25 font-semibold text-amber-300 ring-1 ring-amber-500/70"
               : isFolderSelected
@@ -358,7 +371,19 @@ function FolderTreeBranch({
               isFolderSelected ? "text-amber-400" : "text-amber-500/80"
             }`}
           />
-          <span className="truncate">{node.name}</span>
+          <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestDeleteFolder(node.path, node.name);
+            }}
+            className="shrink-0 rounded p-0.5 text-[var(--text-muted)] opacity-100 transition hover:bg-rose-500/15 hover:text-rose-400 sm:opacity-0 sm:group-hover/folder:opacity-100"
+            title={`Excluir diretório "${node.name}" (páginas vão para a raiz)`}
+            aria-label={`Excluir diretório ${node.name}`}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
         </div>
       )}
 
@@ -410,8 +435,11 @@ function FolderTreeBranch({
               node={child}
               activeSlug={activeSlug}
               depth={depth + 1}
+              canDeletePages={canDeletePages}
               selectedFolderPath={selectedFolderPath}
               onSelectFolder={onSelectFolder}
+              onRequestDeleteFolder={onRequestDeleteFolder}
+              onRequestDeletePage={onRequestDeletePage}
               creatingFolder={creatingFolder}
               newFolderName={newFolderName}
               onChangeNewFolderName={onChangeNewFolderName}
@@ -433,9 +461,8 @@ function FolderTreeBranch({
             const isPageDragged =
               dragItem?.type === "page" && dragItem.id === page.id;
             return (
-              <Link
+              <div
                 key={page.id}
-                href={`/wiki/${page.slug}`}
                 draggable
                 onDragStart={(e) => {
                   e.stopPropagation();
@@ -460,7 +487,7 @@ function FolderTreeBranch({
                   e.stopPropagation();
                   if (canDropHere) onDropTarget(node.path);
                 }}
-                className={`flex cursor-grab items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition active:cursor-grabbing ${
+                className={`group/page flex cursor-grab items-center gap-1 rounded-md pr-1.5 text-xs transition active:cursor-grabbing ${
                   isActive
                     ? "bg-[var(--accent-soft)] font-semibold text-amber-500"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -468,11 +495,30 @@ function FolderTreeBranch({
                 style={{ paddingLeft: `${(depth + 1) * 10 + 8}px` }}
                 title="Arraste para mover esta página para outra pasta"
               >
-                <span className="truncate">{page.title}</span>
-                {page.is_spoiler && (
-                  <ShieldAlert className="h-3 w-3 shrink-0 text-rose-400" />
+                <Link
+                  href={`/wiki/${page.slug}`}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-1.5 py-1"
+                >
+                  <span className="truncate">{page.title}</span>
+                  {page.is_spoiler && (
+                    <ShieldAlert className="h-3 w-3 shrink-0 text-rose-400" />
+                  )}
+                </Link>
+                {canDeletePages && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRequestDeletePage(page);
+                    }}
+                    className="shrink-0 rounded p-0.5 text-[var(--text-muted)] opacity-100 transition hover:bg-rose-500/15 hover:text-rose-400 sm:opacity-0 sm:group-hover/page:opacity-100"
+                    title={`Excluir página "${page.title}"`}
+                    aria-label={`Excluir página ${page.title}`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
                 )}
-              </Link>
+              </div>
             );
           })}
         </>
@@ -497,8 +543,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     switchDemoUser,
     resetDemo,
     signOut,
+    softDeletePage,
     movePageToFolder,
     moveFolder,
+    deleteFolder,
     createCategory,
     updateCategory,
     deleteCategory,
@@ -521,6 +569,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [catFormOpen, setCatFormOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<WikiCategory | null>(null);
   const [deletingCat, setDeletingCat] = useState<WikiCategory | null>(null);
+  const [pendingTreeDelete, setPendingTreeDelete] =
+    useState<PendingTreeDelete | null>(null);
+  const [deleteConfirmStep, setDeleteConfirmStep] = useState<1 | 2>(1);
+  const [executingTreeDelete, setExecutingTreeDelete] = useState(false);
+  const [treeDeleteError, setTreeDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setCustomFolders(loadCustomFolders());
@@ -736,8 +789,80 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const staff = isStaff(currentUser);
   const hasAccess = canAccessWiki(currentUser);
+  const canDeletePages = canDeleteEntity(currentUser);
   const allowManageCategories = canManageCategories(currentUser);
   const allowDeleteCategories = canDeleteCategory(currentUser);
+
+  const openDeleteFolderModal = (folderPath: string, folderName: string) => {
+    const pagesCount = pages.filter((p) =>
+      isPathInsideFolder(p.folder_path, folderPath)
+    ).length;
+    setTreeDeleteError(null);
+    setDeleteConfirmStep(1);
+    setPendingTreeDelete({
+      type: "folder",
+      path: folderPath,
+      name: folderName,
+      pagesCount,
+    });
+  };
+
+  const openDeletePageModal = (page: WikiPage) => {
+    setTreeDeleteError(null);
+    setDeleteConfirmStep(1);
+    setPendingTreeDelete({ type: "page", page });
+  };
+
+  const closeTreeDeleteModal = () => {
+    if (executingTreeDelete) return;
+    setPendingTreeDelete(null);
+    setDeleteConfirmStep(1);
+    setTreeDeleteError(null);
+  };
+
+  const handleConfirmTreeDelete = async () => {
+    if (!pendingTreeDelete) return;
+    if (deleteConfirmStep === 1) {
+      setDeleteConfirmStep(2);
+      return;
+    }
+
+    setExecutingTreeDelete(true);
+    setTreeDeleteError(null);
+    try {
+      if (pendingTreeDelete.type === "folder") {
+        const targetPath = pendingTreeDelete.path;
+        setCustomFolders((prev) => {
+          const next = prev.filter((f) => !isPathInsideFolder(f, targetPath));
+          saveCustomFolders(next);
+          return next;
+        });
+        setCollapsedFoldersList((prev) => {
+          const next = prev.filter((f) => !isPathInsideFolder(f, targetPath));
+          saveCollapsedFolders(next);
+          return next;
+        });
+        if (selectedFolderPath && isPathInsideFolder(selectedFolderPath, targetPath)) {
+          handleSelectFolder(null);
+        }
+        await deleteFolder(targetPath);
+      } else {
+        const targetPage = pendingTreeDelete.page;
+        await softDeletePage(targetPage.id);
+        if (activeSlug === targetPage.slug) {
+          router.push("/");
+        }
+      }
+      setPendingTreeDelete(null);
+      setDeleteConfirmStep(1);
+    } catch (err) {
+      setTreeDeleteError(
+        err instanceof Error ? err.message : "Erro ao concluir exclusão."
+      );
+    } finally {
+      setExecutingTreeDelete(false);
+    }
+  };
 
   // Demo banner component
   const demoBanner =
@@ -1097,8 +1222,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <FolderTreeBranch
               node={folderTree}
               activeSlug={activeSlug}
+              canDeletePages={canDeletePages}
               selectedFolderPath={effectiveSelectedFolder}
               onSelectFolder={handleSelectFolder}
+              onRequestDeleteFolder={openDeleteFolderModal}
+              onRequestDeletePage={openDeletePageModal}
               creatingFolder={creatingFolder}
               newFolderName={newFolderName}
               onChangeNewFolderName={setNewFolderName}
@@ -1553,6 +1681,135 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           await deleteCategory(deletingCat.id);
         }}
       />
+
+      {pendingTreeDelete && (
+        <div
+          className="fixed inset-0 z-[1260] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={closeTreeDeleteModal}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border p-5 shadow-2xl sm:p-6"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Confirmação {deleteConfirmStep} de 2
+                </div>
+                <h3 className="font-display text-base font-bold sm:text-lg">
+                  {pendingTreeDelete.type === "folder"
+                    ? `Excluir diretório "${pendingTreeDelete.name}"?`
+                    : `Excluir página "${pendingTreeDelete.page.title}"?`}
+                </h3>
+
+                {deleteConfirmStep === 1 ? (
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {pendingTreeDelete.type === "folder" ? (
+                      pendingTreeDelete.pagesCount > 0 ? (
+                        <>
+                          As <strong>{pendingTreeDelete.pagesCount}</strong>{" "}
+                          página(s) dentro de{" "}
+                          <code className="text-amber-400">
+                            {pendingTreeDelete.path}
+                          </code>{" "}
+                          <strong>não serão apagadas</strong> — todas serão
+                          movidas automaticamente para a raiz (<code>/</code>).
+                        </>
+                      ) : (
+                        <>
+                          O diretório{" "}
+                          <code className="text-amber-400">
+                            {pendingTreeDelete.path}
+                          </code>{" "}
+                          está vazio e será removido da árvore.
+                        </>
+                      )
+                    ) : (
+                      <>
+                        A página será movida para a lixeira e deixará de
+                        aparecer na wiki (Mestres/Admins podem restaurar depois
+                        no painel Admin).
+                      </>
+                    )}
+                  </p>
+                ) : (
+                  <div className="mt-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200">
+                    {pendingTreeDelete.type === "folder" ? (
+                      <>
+                        <strong>Confirmação final:</strong> deseja realmente
+                        excluir o diretório{" "}
+                        <strong>{pendingTreeDelete.path}</strong> e enviar suas
+                        páginas para a raiz (<code>/</code>)?
+                      </>
+                    ) : (
+                      <>
+                        <strong>Confirmação final:</strong> deseja realmente
+                        excluir a página{" "}
+                        <strong>{pendingTreeDelete.page.title}</strong>?
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {treeDeleteError && (
+              <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {treeDeleteError}
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              {deleteConfirmStep === 2 && (
+                <button
+                  type="button"
+                  disabled={executingTreeDelete}
+                  onClick={() => setDeleteConfirmStep(1)}
+                  className="rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  Voltar
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={executingTreeDelete}
+                onClick={closeTreeDeleteModal}
+                className="rounded-lg border px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={executingTreeDelete}
+                onClick={() => void handleConfirmTreeDelete()}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+                  deleteConfirmStep === 1
+                    ? "bg-amber-600 hover:bg-amber-500"
+                    : "bg-rose-600 hover:bg-rose-500"
+                }`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {executingTreeDelete
+                  ? "Excluindo..."
+                  : deleteConfirmStep === 1
+                  ? "Continuar (1/2)"
+                  : pendingTreeDelete.type === "folder"
+                  ? "Sim, excluir pasta (2/2)"
+                  : "Sim, excluir página (2/2)"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

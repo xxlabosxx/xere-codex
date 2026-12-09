@@ -33,6 +33,7 @@ import {
 } from "@/lib/markdown/wikilinks";
 import {
   computeMovedFolderPath,
+  isPathInsideFolder,
   remapPageFolderPath,
 } from "@/lib/folders/folder-tree";
 import type { ParsedObsidianFile } from "@/lib/markdown/obsidian-importer";
@@ -607,6 +608,44 @@ export const supabaseRepository = {
     });
 
     return updates.length;
+  },
+
+  async deleteFolder(
+    actorId: string,
+    folderPath: string,
+    allPages: WikiPage[]
+  ): Promise<number> {
+    const normalized = normalizeFolderPath(folderPath);
+    if (normalized === "/") return 0;
+
+    const affected = allPages.filter((p) =>
+      isPathInsideFolder(p.folder_path, normalized)
+    );
+    if (affected.length === 0) return 0;
+
+    const supabase = createClient();
+    const now = new Date().toISOString();
+
+    await Promise.all(
+      affected.map(async (page) => {
+        const { error } = await supabase
+          .from("pages")
+          .update({
+            folder_path: "/",
+            updated_by: actorId,
+            updated_at: now,
+          })
+          .eq("id", page.id);
+        if (error) throw new Error(error.message);
+      })
+    );
+
+    await logAudit(actorId, "page.updated", "page", null, {
+      deleted_folder: normalized,
+      moved_to_root: affected.length,
+    });
+
+    return affected.length;
   },
 
   async setSpoilerAccess(actorId: string, pageId: string, userIds: string[]) {

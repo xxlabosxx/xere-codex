@@ -53,3 +53,16 @@ export function canDropFolderInto(
 ): boolean {
   return computeMovedFolderPath(sourceFolderPath, targetParentPath) !== null;
 }
+
+/**
+ * Retorna true se `candidatePath` for exatamente `folderPath` ou uma subpasta dentro dele.
+ */
+export function isPathInsideFolder(
+  candidatePath: string,
+  folderPath: string
+): boolean {
+  const candidate = normalizeFolderPath(candidatePath);
+  const folder = normalizeFolderPath(folderPath);
+  if (folder === "/") return false;
+  return candidate === folder || candidate.startsWith(`${folder}/`);
+}
