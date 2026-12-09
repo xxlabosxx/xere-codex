@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { Plus, Table2, Trash2, X } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Eye, Plus, Table2, Trash2, X } from "lucide-react";
+import { useWiki } from "@/components/providers/WikiProvider";
+import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
 
 interface TableBuilderModalProps {
   open: boolean;
@@ -14,16 +16,34 @@ export function TableBuilderModal({
   onClose,
   onInsert,
 }: TableBuilderModalProps) {
-  const [headers, setHeaders] = useState<string[]>(["Item", "Tipo", "Valor"]);
+  const { pages } = useWiki();
+  const [headers, setHeaders] = useState<string[]>(["", "", ""]);
   const [rows, setRows] = useState<string[][]>([
-    ["[[Espada Longa]]", "[badge:Comum|slate]", "15 po"],
-    ["[[Poção de Cura]]", "[badge:Consumível|emerald]", "50 po"],
+    ["", "", ""],
+    ["", "", ""],
   ]);
+
+  const previewMarkdown = useMemo(() => {
+    const cleanHeaders = headers.map((h, i) =>
+      (h.trim() || `Coluna ${i + 1}`).replace(/\|/g, "\\|")
+    );
+    const separator = cleanHeaders.map(() => "---");
+    const cleanRows = rows.map((row) =>
+      cleanHeaders.map((_, cIdx) =>
+        (row[cIdx] ?? "").trim().replace(/\|/g, "\\|") || "—"
+      )
+    );
+    return [
+      `| ${cleanHeaders.join(" | ")} |`,
+      `| ${separator.join(" | ")} |`,
+      ...cleanRows.map((r) => `| ${r.join(" | ")} |`),
+    ].join("\n");
+  }, [headers, rows]);
 
   if (!open) return null;
 
   const addColumn = () => {
-    setHeaders((prev) => [...prev, `Coluna ${prev.length + 1}`]);
+    setHeaders((prev) => [...prev, ""]);
     setRows((prev) => prev.map((r) => [...r, ""]));
   };
 
@@ -43,23 +63,7 @@ export function TableBuilderModal({
   };
 
   const handleInsert = () => {
-    const cleanHeaders = headers.map((h, i) =>
-      (h.trim() || `Coluna ${i + 1}`).replace(/\|/g, "\\|")
-    );
-    const separator = cleanHeaders.map(() => "---");
-    const cleanRows = rows.map((row) =>
-      cleanHeaders.map((_, cIdx) =>
-        (row[cIdx] ?? "").trim().replace(/\|/g, "\\|") || "—"
-      )
-    );
-
-    const md = [
-      `| ${cleanHeaders.join(" | ")} |`,
-      `| ${separator.join(" | ")} |`,
-      ...cleanRows.map((r) => `| ${r.join(" | ")} |`),
-    ].join("\n");
-
-    onInsert(`\n${md}\n`);
+    onInsert(`\n${previewMarkdown}\n`);
     onClose();
   };
 
@@ -69,7 +73,7 @@ export function TableBuilderModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -96,10 +100,10 @@ export function TableBuilderModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-auto p-4 sm:p-6">
+        <div className="flex-1 space-y-4 overflow-auto p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[var(--text-muted)]">
-              Suporta <code>[[Página]]</code> e <code>[badge:Texto|cor]</code> nas células. Na leitura, as colunas podem ser ordenadas com um clique.
+              Suporta <code>[[Página]]</code> e <code>[badge:Texto|cor]</code> nas células.
             </span>
             <div className="flex gap-2">
               <button
@@ -123,7 +127,10 @@ export function TableBuilderModal({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--border-subtle)" }}>
+          <div
+            className="overflow-x-auto rounded-xl border"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
             <table className="w-full text-xs">
               <thead>
                 <tr style={{ backgroundColor: "var(--bg-elevated)" }}>
@@ -178,7 +185,7 @@ export function TableBuilderModal({
                               )
                             )
                           }
-                          placeholder="Valor..."
+                          placeholder="Valor"
                           className="w-full min-w-[110px] rounded border px-2 py-1 outline-none focus:border-amber-500"
                           style={{
                             backgroundColor: "var(--bg-canvas)",
@@ -203,6 +210,20 @@ export function TableBuilderModal({
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div
+            className="rounded-xl border p-3.5"
+            style={{
+              backgroundColor: "var(--bg-canvas)",
+              borderColor: "var(--border-subtle)",
+            }}
+          >
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <Eye className="h-3.5 w-3.5 text-amber-500" />
+              Pré-visualização
+            </div>
+            <MarkdownRenderer content={previewMarkdown} pages={pages} />
           </div>
         </div>
 

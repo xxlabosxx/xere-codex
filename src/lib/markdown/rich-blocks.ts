@@ -58,7 +58,7 @@ export interface ParsedRadarBlock {
 
 export function parseRadarBlock(raw: string): ParsedRadarBlock {
   let title = "";
-  let max = 100;
+  let max = 20;
   let color = "#f59e0b";
   const entries: RadarEntry[] = [];
 

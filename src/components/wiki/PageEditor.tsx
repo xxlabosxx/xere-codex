@@ -1235,7 +1235,7 @@ export function PageEditor({
             }`}
           >
             {viewMode !== "preview" && (
-              <div className="relative flex flex-col border-r" style={{ borderColor: "var(--border-subtle)" }}>
+              <div className="relative flex min-w-0 flex-col border-r" style={{ borderColor: "var(--border-subtle)" }}>
                 <textarea
                   ref={textareaRef}
                   value={contentMd}
@@ -1336,7 +1336,7 @@ export function PageEditor({
             )}
 
             {viewMode !== "edit" && (
-              <div className="max-h-[560px] overflow-y-auto p-5">
+              <div className="max-h-[560px] min-w-0 overflow-x-hidden overflow-y-auto break-words p-5">
                 <MarkdownRenderer content={contentMd} pages={pages} />
               </div>
             )}
