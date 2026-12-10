@@ -343,14 +343,14 @@ export function PageEditor({
     if (!tagsFocused) return [];
     return filterTagSuggestions(allExistingTags, activeCommaTag.token, {
       exclude: activeCommaTag.otherTokens,
-      limit: 6,
+      limit: allExistingTags.length || 200,
     });
   }, [allExistingTags, activeCommaTag, tagsFocused]);
 
   const inlineTagSuggestions = useMemo(() => {
     if (!inlineTagTrigger) return [];
     return filterTagSuggestions(allExistingTags, inlineTagTrigger.query, {
-      limit: 6,
+      limit: allExistingTags.length || 200,
     });
   }, [allExistingTags, inlineTagTrigger]);
 

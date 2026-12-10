@@ -135,7 +135,10 @@ function MapPageContent() {
   const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
 
   const mapTagSuggestions = useMemo(
-    () => filterTagSuggestions(allExistingTags, search, { limit: 5 }),
+    () =>
+      filterTagSuggestions(allExistingTags, search, {
+        limit: allExistingTags.length || 200,
+      }),
     [allExistingTags, search]
   );
 

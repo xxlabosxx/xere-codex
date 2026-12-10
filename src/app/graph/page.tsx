@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ExternalLink, Maximize2, Network, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { ExternalLink, Maximize2, Network, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import {
   getCategoryBadgeStyle,
@@ -51,7 +51,9 @@ export default function GraphPage() {
   const allExistingTags = useMemo(() => collectExistingTags(pages), [pages]);
   const tagSuggestions = useMemo(() => {
     if (!searchFocused) return [];
-    return filterTagSuggestions(allExistingTags, search, { limit: 6 });
+    return filterTagSuggestions(allExistingTags, search, {
+      limit: allExistingTags.length || 200,
+    });
   }, [allExistingTags, search, searchFocused]);
 
   const applyGraphTagSuggestion = (tag: string) => {
@@ -293,12 +295,23 @@ export default function GraphPage() {
             borderColor: "var(--border-subtle)",
           }}
         >
-          <span
-            className="inline-block rounded border px-2 py-0.5 text-[10px] font-semibold"
-            style={getCategoryBadgeStyle(getCategory(selectedPage.category).color)}
-          >
-            {getCategory(selectedPage.category).label}
-          </span>
+          <div className="flex items-start justify-between gap-2">
+            <span
+              className="inline-block rounded border px-2 py-0.5 text-[10px] font-semibold"
+              style={getCategoryBadgeStyle(getCategory(selectedPage.category).color)}
+            >
+              {getCategory(selectedPage.category).label}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedNode(null)}
+              className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="Fechar detalhes"
+              aria-label="Fechar detalhes do nó"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
           <h3 className="font-display mt-1.5 text-lg font-bold">
             {selectedPage.title}
           </h3>

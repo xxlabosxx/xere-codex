@@ -27,6 +27,10 @@ export function TagSuggestionPopover({
     <div
       role="listbox"
       aria-label={title}
+      onMouseDown={(e) => {
+        // Mantém o foco no input ao clicar ou arrastar a barra de rolagem do popover
+        e.preventDefault();
+      }}
       className={`z-30 w-full min-w-[210px] max-w-xs overflow-hidden rounded-lg border shadow-xl backdrop-blur-md ${className}`}
       style={{
         backgroundColor: "var(--bg-elevated)",
@@ -41,7 +45,7 @@ export function TagSuggestionPopover({
         <span className="font-normal normal-case opacity-80">sugestão</span>
       </div>
 
-      <div className="max-h-44 overflow-y-auto p-1">
+      <div className="max-h-[156px] overflow-y-auto p-1">
         {suggestions.map((item, idx) => {
           const isHighlighted = idx === activeIndex;
           return (
