@@ -1,4 +1,63 @@
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
+import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+
+export interface FolderTreeNode<TPage extends { title: string; folder_path: string }> {
+  name: string;
+  path: string;
+  children: Map<string, FolderTreeNode<TPage>>;
+  pages: TPage[];
+}
+
+/**
+ * Filtra uma árvore de diretórios e páginas por texto (insensível a acentos e maiúsculas).
+ * - Se um diretório corresponde ao termo, ele e seu conteúdo são preservados.
+ * - Caso contrário, mantém apenas páginas correspondentes e subdiretórios com resultados.
+ */
+export function filterFolderTree<TPage extends { title: string; folder_path: string }>(
+  node: FolderTreeNode<TPage>,
+  rawQuery: string
+): FolderTreeNode<TPage> {
+  const q = normalizeTagSearch(rawQuery);
+  if (!q) return node;
+
+  const selfMatches =
+    node.path !== "/" &&
+    (normalizeTagSearch(node.name).includes(q) ||
+      normalizeTagSearch(node.path).includes(q));
+
+  if (selfMatches) {
+    return node;
+  }
+
+  const filteredChildren = new Map<string, FolderTreeNode<TPage>>();
+  for (const [key, child] of node.children.entries()) {
+    const filteredChild = filterFolderTree(child, q);
+    const childSelfMatches =
+      normalizeTagSearch(child.name).includes(q) ||
+      normalizeTagSearch(child.path).includes(q);
+
+    if (
+      childSelfMatches ||
+      filteredChild.pages.length > 0 ||
+      filteredChild.children.size > 0
+    ) {
+      filteredChildren.set(key, filteredChild);
+    }
+  }
+
+  const filteredPages = node.pages.filter(
+    (p) =>
+      normalizeTagSearch(p.title).includes(q) ||
+      normalizeTagSearch(p.folder_path).includes(q)
+  );
+
+  return {
+    name: node.name,
+    path: node.path,
+    children: filteredChildren,
+    pages: filteredPages,
+  };
+}
 
 /**
  * Calcula o novo caminho de uma pasta ao movê-la para dentro de `targetParentPath`.

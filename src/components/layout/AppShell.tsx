@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -56,10 +56,13 @@ import {
 import {
   canDropFolderInto,
   computeMovedFolderPath,
+  filterFolderTree,
   isPathInsideFolder,
   remapPageFolderPath,
+  type FolderTreeNode,
 } from "@/lib/folders/folder-tree";
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
+import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
 
 const CUSTOM_FOLDERS_STORAGE_KEY = "wiki_rpg_custom_folders_v1";
 const COLLAPSED_FOLDERS_STORAGE_KEY = "wiki_rpg_collapsed_folders_v1";
@@ -166,12 +169,7 @@ function isValidDrop(dragItem: DragItem | null, targetFolderPath: string): boole
   return canDropFolderInto(dragItem.path, targetFolderPath);
 }
 
-interface FolderNode {
-  name: string;
-  path: string;
-  children: Map<string, FolderNode>;
-  pages: WikiPage[];
-}
+type FolderNode = FolderTreeNode<WikiPage>;
 
 function buildFolderTree(
   pages: WikiPage[],
@@ -246,6 +244,7 @@ function FolderTreeBranch({
   onSubmitCreateFolder,
   onCancelCreateFolder,
   collapsedFolders,
+  forceExpand = false,
   onToggleFolder,
   dragItem,
   dropTargetPath,
@@ -268,6 +267,7 @@ function FolderTreeBranch({
   onSubmitCreateFolder: (e: React.FormEvent) => void;
   onCancelCreateFolder: () => void;
   collapsedFolders: Set<string>;
+  forceExpand?: boolean;
   onToggleFolder: (path: string) => void;
   dragItem: DragItem | null;
   dropTargetPath: string | null;
@@ -276,7 +276,7 @@ function FolderTreeBranch({
   onHoverTarget: (path: string | null) => void;
   onDropTarget: (targetFolderPath: string) => void;
 }) {
-  const expanded = depth === 0 || !collapsedFolders.has(node.path);
+  const expanded = depth === 0 || forceExpand || !collapsedFolders.has(node.path);
   const subFolders = Array.from(node.children.values()).sort((a, b) =>
     a.name.localeCompare(b.name)
   );
@@ -446,6 +446,7 @@ function FolderTreeBranch({
               onSubmitCreateFolder={onSubmitCreateFolder}
               onCancelCreateFolder={onCancelCreateFolder}
               collapsedFolders={collapsedFolders}
+              forceExpand={forceExpand}
               onToggleFolder={onToggleFolder}
               dragItem={dragItem}
               dropTargetPath={dropTargetPath}
@@ -558,6 +559,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [initialSearchQuery, setInitialSearchQuery] = useState("");
+  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
+  const sidebarSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [dragItem, setDragItem] = useState<DragItem | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
   const [movingTree, setMovingTree] = useState(false);
@@ -740,6 +744,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const folderTree = useMemo(
     () => buildFolderTree(pages, customFolders),
     [pages, customFolders]
+  );
+
+  const normalizedSidebarQuery = useMemo(
+    () => normalizeTagSearch(sidebarSearchQuery),
+    [sidebarSearchQuery]
+  );
+  const hasSidebarFilter = normalizedSidebarQuery.length > 0;
+
+  const filteredFolderTree = useMemo(
+    () =>
+      hasSidebarFilter
+        ? filterFolderTree(folderTree, normalizedSidebarQuery)
+        : folderTree,
+    [folderTree, hasSidebarFilter, normalizedSidebarQuery]
   );
 
   const effectiveSelectedFolder = useMemo(
@@ -1053,6 +1071,88 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <FolderPlus className="h-4 w-4 text-amber-500" />
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSidebarSearchOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                setExplorerTab("folders");
+                setTimeout(() => sidebarSearchInputRef.current?.focus(), 30);
+              } else {
+                setSidebarSearchQuery("");
+              }
+              return next;
+            });
+          }}
+          className={`inline-flex shrink-0 items-center justify-center rounded-lg border px-2.5 py-2 text-xs transition ${
+            sidebarSearchOpen || hasSidebarFilter
+              ? "border-amber-500/50 bg-amber-500/10 text-amber-400"
+              : "text-[var(--text-muted)] hover:border-amber-500/40 hover:bg-[var(--bg-hover)] hover:text-amber-400"
+          }`}
+          style={
+            sidebarSearchOpen || hasSidebarFilter
+              ? undefined
+              : { borderColor: "var(--border-subtle)" }
+          }
+          title={
+            sidebarSearchOpen
+              ? "Fechar busca do diretório"
+              : "Pesquisar páginas e diretórios"
+          }
+          aria-label="Pesquisar páginas e diretórios"
+        >
+          <Search className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Barra de busca discreta expansível do diretório */}
+      <div
+        className={`overflow-hidden transition-all duration-200 ease-out ${
+          sidebarSearchOpen
+            ? "mx-3 mb-2 max-h-12 opacity-100"
+            : "pointer-events-none mx-3 max-h-0 opacity-0"
+        }`}
+      >
+        <div
+          className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5"
+          style={{
+            backgroundColor: "var(--bg-canvas)",
+            borderColor: hasSidebarFilter
+              ? "rgba(245, 158, 11, 0.45)"
+              : "var(--border-subtle)",
+          }}
+        >
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+          <input
+            ref={sidebarSearchInputRef}
+            type="text"
+            value={sidebarSearchQuery}
+            onChange={(e) => setSidebarSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSidebarSearchQuery("");
+                setSidebarSearchOpen(false);
+              }
+            }}
+            placeholder="Buscar página ou diretório..."
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
+          />
+          {sidebarSearchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarSearchQuery("");
+                sidebarSearchInputRef.current?.focus();
+              }}
+              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              title="Limpar busca"
+              aria-label="Limpar busca"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Abas estilo Obsidian / Fandom */}
@@ -1219,36 +1319,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <FolderTreeBranch
-              node={folderTree}
-              activeSlug={activeSlug}
-              canDeletePages={canDeletePages}
-              selectedFolderPath={effectiveSelectedFolder}
-              onSelectFolder={handleSelectFolder}
-              onRequestDeleteFolder={openDeleteFolderModal}
-              onRequestDeletePage={openDeletePageModal}
-              creatingFolder={creatingFolder}
-              newFolderName={newFolderName}
-              onChangeNewFolderName={setNewFolderName}
-              onSubmitCreateFolder={handleCreateFolder}
-              onCancelCreateFolder={() => {
-                setCreatingFolder(false);
-                setNewFolderName("");
-              }}
-              collapsedFolders={collapsedFoldersSet}
-              onToggleFolder={handleToggleFolder}
-              dragItem={dragItem}
-              dropTargetPath={dropTargetPath}
-              onStartDrag={setDragItem}
-              onEndDrag={() => {
-                setDragItem(null);
-                setDropTargetPath(null);
-              }}
-              onHoverTarget={setDropTargetPath}
-              onDropTarget={(target) => {
-                void handleDropToFolder(target);
-              }}
-            />
+            {hasSidebarFilter &&
+            filteredFolderTree.children.size === 0 &&
+            filteredFolderTree.pages.length === 0 ? (
+              <div className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">
+                Nenhuma página ou diretório encontrado.
+              </div>
+            ) : (
+              <FolderTreeBranch
+                node={filteredFolderTree}
+                activeSlug={activeSlug}
+                canDeletePages={canDeletePages}
+                selectedFolderPath={effectiveSelectedFolder}
+                onSelectFolder={handleSelectFolder}
+                onRequestDeleteFolder={openDeleteFolderModal}
+                onRequestDeletePage={openDeletePageModal}
+                creatingFolder={creatingFolder}
+                newFolderName={newFolderName}
+                onChangeNewFolderName={setNewFolderName}
+                onSubmitCreateFolder={handleCreateFolder}
+                onCancelCreateFolder={() => {
+                  setCreatingFolder(false);
+                  setNewFolderName("");
+                }}
+                collapsedFolders={collapsedFoldersSet}
+                forceExpand={hasSidebarFilter}
+                onToggleFolder={handleToggleFolder}
+                dragItem={dragItem}
+                dropTargetPath={dropTargetPath}
+                onStartDrag={setDragItem}
+                onEndDrag={() => {
+                  setDragItem(null);
+                  setDropTargetPath(null);
+                }}
+                onHoverTarget={setDropTargetPath}
+                onDropTarget={(target) => {
+                  void handleDropToFolder(target);
+                }}
+              />
+            )}
           </div>
         )}
 
