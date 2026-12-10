@@ -221,16 +221,24 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
           <button
             type="button"
             onClick={() => setLightboxIndex(safeImageIdx)}
-            className="group relative block w-full text-left"
+            className="group relative flex w-full items-center justify-center overflow-hidden bg-black/30 text-left"
             title="Clique para ampliar imagem"
           >
+            {/* Fundo desfocado sutil para evitar barras vazias em retratos verticais */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={activeImage.url}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
+            />
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={activeImage.url}
               alt={activeImage.label || page.title}
-              className="max-h-56 w-full object-cover"
+              className="relative z-10 max-h-96 w-full object-contain"
             />
-            <span className="absolute right-2 top-2 rounded-md bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100">
+            <span className="absolute right-2 top-2 z-20 rounded-md bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100">
               <Maximize2 className="h-3 w-3" />
             </span>
           </button>
