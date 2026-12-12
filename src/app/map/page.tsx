@@ -28,6 +28,7 @@ import { MAX_MAP_FILE_SIZE_BYTES, validateImageFile } from "@/lib/media/image-op
 import {
   collectExistingTags,
   filterTagSuggestions,
+  matchesIdentityQuery,
   normalizeTagSearch,
 } from "@/lib/tags/tag-autocomplete";
 import { SmartSuggestInput } from "@/components/ui/SmartSuggestInput";
@@ -153,14 +154,12 @@ function MapPageContent() {
         const linked = pin.page_id ? pagesById.get(pin.page_id) : null;
         if (isTagOnly) {
           const hasTag = (linked?.tags ?? []).some((t) =>
-            normalizeTagSearch(t).includes(normQ)
+            matchesIdentityQuery(t, rawQ)
           );
           if (!hasTag) return false;
         } else {
-          const hay = normalizeTagSearch(
-            `${pin.label} ${pin.short_description} ${linked?.title ?? ""} ${(linked?.tags ?? []).join(" ")}`
-          );
-          if (!hay.includes(normQ)) return false;
+          const hay = `${pin.label} ${pin.short_description} ${linked?.title ?? ""} ${(linked?.tags ?? []).join(" ")}`;
+          if (!matchesIdentityQuery(hay, rawQ)) return false;
         }
       }
       return true;

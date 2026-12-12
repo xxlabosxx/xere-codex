@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
+import { matchesIdentityQuery } from "@/lib/tags/tag-autocomplete";
 
 interface InteractiveWikiTableProps {
   children: React.ReactNode;
@@ -50,10 +51,10 @@ export function InteractiveWikiTable({ children }: InteractiveWikiTableProps) {
   }, [children]);
 
   const processedRows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = filter.trim();
     const filtered = q
       ? bodyRows.filter((row) =>
-          extractNodeText(row).toLowerCase().includes(q)
+          matchesIdentityQuery(extractNodeText(row), q)
         )
       : [...bodyRows];
 

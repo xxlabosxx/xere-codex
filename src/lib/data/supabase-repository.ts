@@ -27,8 +27,10 @@ import {
   UNCATEGORIZED_ID,
 } from "@/lib/data/infobox-templates";
 import {
+  buildPageCitationLookup,
   extractAllPageWikilinks,
   normalizeFolderPath,
+  resolvePageCitation,
   slugify,
 } from "@/lib/markdown/wikilinks";
 import {
@@ -48,14 +50,10 @@ async function syncLinksForPage(
   await supabase.from("page_links").delete().eq("source_page_id", page.id);
 
   if (extracted.length > 0) {
-    const byTitle = new Map(allPages.map((p) => [p.title.toLowerCase(), p]));
-    const bySlug = new Map(allPages.map((p) => [p.slug, p]));
+    const lookup = buildPageCitationLookup(allPages);
 
     const rows = extracted.map((wl) => {
-      const target =
-        byTitle.get(wl.targetTitle.toLowerCase()) ??
-        bySlug.get(wl.targetSlug) ??
-        null;
+      const target = resolvePageCitation(wl.targetTitle, lookup);
       return {
         source_page_id: page.id,
         target_page_id: target?.id ?? null,

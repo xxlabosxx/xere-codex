@@ -3,7 +3,10 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import type { WikiPage } from "@/lib/data/types";
-import { slugify } from "@/lib/markdown/wikilinks";
+import {
+  buildPageCitationLookup,
+  resolvePageCitation,
+} from "@/lib/markdown/wikilinks";
 
 interface WikilinkTextProps {
   text: string;
@@ -72,15 +75,10 @@ export function WikilinkText({
   interactive = true,
   className,
 }: WikilinkTextProps) {
-  const { byTitle, bySlug } = useMemo(() => {
-    const tMap = new Map<string, WikiPage>();
-    const sMap = new Map<string, WikiPage>();
-    for (const p of pages) {
-      tMap.set(p.title.toLowerCase(), p);
-      sMap.set(p.slug, p);
-    }
-    return { byTitle: tMap, bySlug: sMap };
-  }, [pages]);
+  const citationLookup = useMemo(
+    () => buildPageCitationLookup(pages),
+    [pages]
+  );
 
   const hasSpecialTokens =
     text.includes("[[") ||
@@ -198,10 +196,7 @@ export function WikilinkText({
           ? withoutAnchor.split("/").pop()!.trim()
           : withoutAnchor;
         const alias = (rawAlias ?? targetTitle).trim();
-        const targetSlug = slugify(targetTitle);
-
-        const targetPage =
-          byTitle.get(targetTitle.toLowerCase()) ?? bySlug.get(targetSlug) ?? null;
+        const targetPage = resolvePageCitation(targetTitle, citationLookup);
 
         if (!interactive) {
           return (

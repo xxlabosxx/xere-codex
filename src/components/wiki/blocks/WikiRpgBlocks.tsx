@@ -10,7 +10,10 @@ import {
   parseStatblock,
   parseTimelineBlock,
 } from "@/lib/markdown/rich-blocks";
-import { slugify } from "@/lib/markdown/wikilinks";
+import {
+  buildPageCitationLookup,
+  resolvePageCitation,
+} from "@/lib/markdown/wikilinks";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
 
 export function WikiStatblock({ raw, pages }: { raw: string; pages: WikiPage[] }) {
@@ -160,15 +163,10 @@ const RELATION_TONES: Record<
 
 export function WikiRelationsBlock({ raw, pages }: { raw: string; pages: WikiPage[] }) {
   const entries = useMemo(() => parseRelationsBlock(raw), [raw]);
-  const pagesLookup = useMemo(() => {
-    const byTitle = new Map<string, WikiPage>();
-    const bySlug = new Map<string, WikiPage>();
-    for (const p of pages) {
-      byTitle.set(p.title.toLowerCase(), p);
-      bySlug.set(p.slug, p);
-    }
-    return { byTitle, bySlug };
-  }, [pages]);
+  const pagesLookup = useMemo(
+    () => buildPageCitationLookup(pages),
+    [pages]
+  );
 
   if (entries.length === 0) return null;
 
@@ -176,10 +174,7 @@ export function WikiRelationsBlock({ raw, pages }: { raw: string; pages: WikiPag
     <div className="my-4 grid grid-cols-1 gap-3 sm:grid-cols-2 not-prose">
       {entries.map((rel, idx) => {
         const cleanTarget = rel.target.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
-        const linked =
-          pagesLookup.byTitle.get(cleanTarget.toLowerCase()) ??
-          pagesLookup.bySlug.get(slugify(cleanTarget)) ??
-          null;
+        const linked = resolvePageCitation(cleanTarget, pagesLookup);
         const tone = RELATION_TONES[rel.tone] ?? RELATION_TONES.neutro;
 
         return (

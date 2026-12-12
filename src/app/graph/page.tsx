@@ -15,6 +15,7 @@ import { TagSuggestionPopover } from "@/components/ui/TagSuggestionPopover";
 import {
   collectExistingTags,
   filterTagSuggestions,
+  matchesIdentityQuery,
   normalizeTagSearch,
 } from "@/lib/tags/tag-autocomplete";
 import type {
@@ -113,11 +114,11 @@ export default function GraphPage() {
       if (filterCat !== "all" && effectiveCat !== filterCat) return false;
       if (normQ) {
         if (isTagOnly) {
-          const hasTag = p.tags.some((t) => normalizeTagSearch(t).includes(normQ));
+          const hasTag = p.tags.some((t) => matchesIdentityQuery(t, rawQ));
           if (!hasTag) return false;
         } else {
-          const hay = normalizeTagSearch(`${p.title} ${p.tags.join(" ")}`);
-          if (!hay.includes(normQ)) return false;
+          const hay = `${p.title} ${p.tags.join(" ")}`;
+          if (!matchesIdentityQuery(hay, rawQ)) return false;
         }
       }
       return true;

@@ -63,7 +63,11 @@ import {
   type FolderTreeNode,
 } from "@/lib/folders/folder-tree";
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
-import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+import {
+  collectExistingTags,
+  normalizeIdentityText,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 
 const CUSTOM_FOLDERS_STORAGE_KEY = "wiki_rpg_custom_folders_v1";
 const COLLAPSED_FOLDERS_STORAGE_KEY = "wiki_rpg_collapsed_folders_v1";
@@ -791,15 +795,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return grouped;
   }, [activeCategoryIds, categories, pages]);
 
-  const tagsWithCount = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of pages) {
-      for (const tag of p.tags) {
-        map.set(tag, (map.get(tag) ?? 0) + 1);
-      }
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [pages]);
+  const tagsWithCount = useMemo(
+    () => collectExistingTags(pages).map((item) => [item.tag, item.count] as const),
+    [pages]
+  );
 
   const pendingCount = useMemo(
     () => profiles.filter((p) => p.status === "pending").length,
@@ -1482,7 +1481,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   Páginas com #{selectedTag}
                 </div>
                 {pages
-                  .filter((p) => p.tags.includes(selectedTag))
+                  .filter((p) =>
+                    p.tags.some(
+                      (t) =>
+                        normalizeIdentityText(t) ===
+                        normalizeIdentityText(selectedTag)
+                    )
+                  )
                   .map((p) => (
                     <Link
                       key={p.id}

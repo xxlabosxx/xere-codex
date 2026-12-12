@@ -1,6 +1,9 @@
 import type { MapPin, PageLink, WikiCategory, WikiPage } from "@/lib/data/types";
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
-import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+import {
+  normalizeIdentityText,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 
 export type CodexdleModeId = "character" | "item" | "location" | "general";
 export type ClueMatchStatus = "match" | "partial" | "miss";
@@ -268,10 +271,17 @@ export function parseDangerRank(raw: unknown): number | null {
 export function splitMultiValues(raw: unknown): string[] {
   const cleaned = cleanInfoboxDisplay(raw);
   if (!cleaned) return [];
-  return cleaned
-    .split(/[,;]+/)
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of cleaned.split(/[,;]+/)) {
+    const item = part.trim();
+    if (!item) continue;
+    const key = normalizeIdentityText(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+  }
+  return result;
 }
 
 /**
@@ -307,10 +317,14 @@ export function compareTextField(
     return { displayValue, items, status: "miss", direction: null };
   }
 
-  const gNormSet = new Set(guessItems.map((i) => normalizeTagSearch(i)).filter(Boolean));
-  const tNormSet = new Set(targetItems.map((i) => normalizeTagSearch(i)).filter(Boolean));
+  const gNormSet = new Set(
+    guessItems.map((i) => normalizeIdentityText(i)).filter(Boolean)
+  );
+  const tNormSet = new Set(
+    targetItems.map((i) => normalizeIdentityText(i)).filter(Boolean)
+  );
 
-  // 1. Match exato de conjunto (independente da ordem das vírgulas)
+  // 1. Match exato de conjunto (independente da ordem das vírgulas e flexão de gênero)
   if (
     gNormSet.size > 0 &&
     gNormSet.size === tNormSet.size &&
@@ -327,7 +341,7 @@ export function compareTextField(
 
   // 2. Parcial: pelo menos um item exato em comum
   const exactMatches = guessItems.filter((item) =>
-    tNormSet.has(normalizeTagSearch(item))
+    tNormSet.has(normalizeIdentityText(item))
   );
   if (exactMatches.length > 0) {
     return {
@@ -339,11 +353,11 @@ export function compareTextField(
     };
   }
 
-  // 3. Parcial: subpartes separadas por "/" ou contenção direta entre itens (ex.: "Elfo da floresta / Humano" vs "Elfo da floresta")
+  // 3. Parcial: subpartes separadas por "/" ou contenção direta entre itens (ex.: "Elfa da floresta / Humana" vs "Elfo da floresta")
   const expandSubparts = (entry: string) =>
     entry
       .split(/\s*\/\s*/)
-      .map((part) => normalizeTagSearch(part))
+      .map((part) => normalizeIdentityText(part))
       .filter((part) => part.length >= 2);
 
   const tSub = targetItems.flatMap(expandSubparts);
@@ -426,7 +440,11 @@ export function compareFolderPaths(
 
   const gRoot = gNorm.split("/").filter(Boolean)[0] ?? "";
   const tRoot = tNorm.split("/").filter(Boolean)[0] ?? "";
-  if (gRoot && tRoot && normalizeTagSearch(gRoot) === normalizeTagSearch(tRoot)) {
+  if (
+    gRoot &&
+    tRoot &&
+    normalizeIdentityText(gRoot) === normalizeIdentityText(tRoot)
+  ) {
     return { displayValue, status: "partial", direction: null };
   }
 
@@ -463,11 +481,11 @@ export function compareTags(
     return { displayValue, items: tagItems, status: "miss", direction: null };
   }
 
-  const gSet = new Set(gClean.map((t) => normalizeTagSearch(t)));
-  const tSet = new Set(tClean.map((t) => normalizeTagSearch(t)));
+  const gSet = new Set(gClean.map((t) => normalizeIdentityText(t)));
+  const tSet = new Set(tClean.map((t) => normalizeIdentityText(t)));
 
   const matchedTagItems = tagItems.filter((_, idx) =>
-    tSet.has(normalizeTagSearch(gClean[idx]))
+    tSet.has(normalizeIdentityText(gClean[idx]))
   );
 
   if (matchedTagItems.length > 0 && gSet.size === tSet.size && [...gSet].every((t) => tSet.has(t))) {

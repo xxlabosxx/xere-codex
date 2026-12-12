@@ -69,6 +69,10 @@ import {
   collectExistingTags,
   filterTagSuggestions,
   getActiveCommaToken,
+  matchesIdentityQuery,
+  normalizeIdentityText,
+  normalizeTagSearch,
+  scoreIdentityMatch,
 } from "@/lib/tags/tag-autocomplete";
 import {
   MAX_ARTICLE_IMAGE_SIZE_BYTES,
@@ -356,9 +360,16 @@ export function PageEditor({
 
   const autocompleteMatches = useMemo(() => {
     if (!wikiTrigger) return [];
-    const q = wikiTrigger.query.toLowerCase();
+    const q = wikiTrigger.query;
     return pages
-      .filter((p) => p.title.toLowerCase().includes(q))
+      .filter((p) => matchesIdentityQuery(p.title, q))
+      .sort((a, b) => {
+        const rA = scoreIdentityMatch(a.title, q);
+        const rB = scoreIdentityMatch(b.title, q);
+        const sA = rA < 0 ? 99 : rA;
+        const sB = rB < 0 ? 99 : rB;
+        return sA - sB || a.title.localeCompare(b.title, "pt-BR");
+      })
       .slice(0, 7);
   }, [pages, wikiTrigger]);
 
@@ -382,38 +393,60 @@ export function PageEditor({
   );
 
   // Coleta valores já utilizados em cada campo da Infobox em outras páginas
+  // unificando variações de gênero/acento sob a forma mais frequente
   const infoboxFieldValueOptions = useMemo(() => {
     const map = new Map<string, PlainSuggestionOption[]>();
-    const countsByField = new Map<string, Map<string, number>>();
+    const groupsByField = new Map<
+      string,
+      Map<string, { total: number; variants: Map<string, number> }>
+    >();
 
     for (const p of pages) {
       if (!p.infobox_data) continue;
       for (const [k, v] of Object.entries(p.infobox_data)) {
-        if (k === "custom_fields" || typeof v !== "string" || !v.trim()) continue;
-        let fieldCounts = countsByField.get(k);
-        if (!fieldCounts) {
-          fieldCounts = new Map<string, number>();
-          countsByField.set(k, fieldCounts);
+        if (k === "custom_fields" || k.startsWith("__") || typeof v !== "string" || !v.trim()) {
+          continue;
+        }
+        let fieldGroups = groupsByField.get(k);
+        if (!fieldGroups) {
+          fieldGroups = new Map();
+          groupsByField.set(k, fieldGroups);
         }
         for (const token of v.split(",")) {
           const clean = token.trim();
           if (!clean) continue;
-          fieldCounts.set(clean, (fieldCounts.get(clean) ?? 0) + 1);
+          const canonKey = normalizeIdentityText(clean);
+          if (!canonKey) continue;
+          let grp = fieldGroups.get(canonKey);
+          if (!grp) {
+            grp = { total: 0, variants: new Map() };
+            fieldGroups.set(canonKey, grp);
+          }
+          grp.total += 1;
+          grp.variants.set(clean, (grp.variants.get(clean) ?? 0) + 1);
         }
       }
     }
 
-    for (const [fieldKey, fieldCounts] of countsByField.entries()) {
-      map.set(
-        fieldKey,
-        Array.from(fieldCounts.entries())
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"))
-          .map(([val, count]) => ({
-            value: val,
-            meta: count > 1 ? `${count}x` : undefined,
-            kind: "value" as const,
-          }))
-      );
+    for (const [fieldKey, fieldGroups] of groupsByField.entries()) {
+      const options = Array.from(fieldGroups.entries())
+        .map(([canonKey, { total, variants }]) => {
+          const preferred = Array.from(variants.entries()).sort((a, b) => {
+            if (b[1] !== a[1]) return b[1] - a[1];
+            const aIsCanon = normalizeTagSearch(a[0]) === canonKey ? 0 : 1;
+            const bIsCanon = normalizeTagSearch(b[0]) === canonKey ? 0 : 1;
+            if (aIsCanon !== bIsCanon) return aIsCanon - bIsCanon;
+            return a[0].localeCompare(b[0], "pt-BR");
+          })[0][0];
+          return { value: preferred, total };
+        })
+        .sort((a, b) => b.total - a.total || a.value.localeCompare(b.value, "pt-BR"))
+        .map(({ value: val, total }) => ({
+          value: val,
+          meta: total > 1 ? `${total}x` : undefined,
+          kind: "value" as const,
+        }));
+      map.set(fieldKey, options);
     }
 
     return map;

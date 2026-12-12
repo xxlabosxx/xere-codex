@@ -27,7 +27,10 @@ import type {
 import { WikilinkText } from "@/components/wiki/WikilinkText";
 import { LightboxModal } from "@/components/wiki/LightboxModal";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+import {
+  matchesIdentityQuery,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 
 interface InfoboxCardProps {
   page: WikiPage;
@@ -145,7 +148,7 @@ export function InfoboxCard({ page, pages = [], linkedPin }: InfoboxCardProps) {
       .filter((pin) => {
         if (!normQ) return true;
         const linkedTitle = pin.page_id ? pagesById.get(pin.page_id)?.title ?? "" : "";
-        return normalizeTagSearch(`${pin.label} ${linkedTitle}`).includes(normQ);
+        return matchesIdentityQuery(`${pin.label} ${linkedTitle}`, pinSearch);
       })
       .sort((a, b) => {
         // Prioriza pins ainda sem vínculo com nenhuma página

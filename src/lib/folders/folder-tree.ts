@@ -1,5 +1,5 @@
 import { normalizeFolderPath } from "@/lib/markdown/wikilinks";
-import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+import { matchesIdentityQuery, normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
 
 export interface FolderTreeNode<TPage extends { title: string; folder_path: string }> {
   name: string;
@@ -22,8 +22,8 @@ export function filterFolderTree<TPage extends { title: string; folder_path: str
 
   const selfMatches =
     node.path !== "/" &&
-    (normalizeTagSearch(node.name).includes(q) ||
-      normalizeTagSearch(node.path).includes(q));
+    (matchesIdentityQuery(node.name, rawQuery) ||
+      matchesIdentityQuery(node.path, rawQuery));
 
   if (selfMatches) {
     return node;
@@ -31,10 +31,10 @@ export function filterFolderTree<TPage extends { title: string; folder_path: str
 
   const filteredChildren = new Map<string, FolderTreeNode<TPage>>();
   for (const [key, child] of node.children.entries()) {
-    const filteredChild = filterFolderTree(child, q);
+    const filteredChild = filterFolderTree(child, rawQuery);
     const childSelfMatches =
-      normalizeTagSearch(child.name).includes(q) ||
-      normalizeTagSearch(child.path).includes(q);
+      matchesIdentityQuery(child.name, rawQuery) ||
+      matchesIdentityQuery(child.path, rawQuery);
 
     if (
       childSelfMatches ||
@@ -47,8 +47,8 @@ export function filterFolderTree<TPage extends { title: string; folder_path: str
 
   const filteredPages = node.pages.filter(
     (p) =>
-      normalizeTagSearch(p.title).includes(q) ||
-      normalizeTagSearch(p.folder_path).includes(q)
+      matchesIdentityQuery(p.title, rawQuery) ||
+      matchesIdentityQuery(p.folder_path, rawQuery)
   );
 
   return {

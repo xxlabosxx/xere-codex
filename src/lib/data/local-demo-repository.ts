@@ -23,8 +23,10 @@ import {
   UNCATEGORIZED_ID,
 } from "@/lib/data/infobox-templates";
 import {
+  buildPageCitationLookup,
   extractAllPageWikilinks,
   normalizeFolderPath,
+  resolvePageCitation,
   slugify,
 } from "@/lib/markdown/wikilinks";
 import {
@@ -125,24 +127,16 @@ function rebuildPageLinks(
   sourcePage: WikiPage
 ): PageLink[] {
   const extracted = extractAllPageWikilinks(sourcePage);
-  const pagesBySlug = new Map<string, WikiPage>();
-  const pagesByTitle = new Map<string, WikiPage>();
-
-  for (const p of pages) {
-    if (p.deleted_at !== null) continue;
-    pagesBySlug.set(p.slug, p);
-    pagesByTitle.set(p.title.toLowerCase(), p);
-  }
+  const lookup = buildPageCitationLookup(
+    pages.filter((p) => p.deleted_at === null)
+  );
 
   const remaining = existingLinks.filter(
     (l) => l.source_page_id !== sourcePage.id
   );
 
   const createdForSource: PageLink[] = extracted.map((wl) => {
-    const target =
-      pagesByTitle.get(wl.targetTitle.toLowerCase()) ??
-      pagesBySlug.get(wl.targetSlug) ??
-      null;
+    const target = resolvePageCitation(wl.targetTitle, lookup);
     return {
       id: newId("lnk"),
       source_page_id: sourcePage.id,

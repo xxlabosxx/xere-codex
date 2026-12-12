@@ -7,7 +7,10 @@ import type { WikiPage } from "@/lib/data/types";
 import {
   collectExistingTags,
   filterTagSuggestions,
+  matchesIdentityQuery,
+  normalizeIdentityText,
   normalizeTagSearch,
+  scoreIdentityMatch,
 } from "@/lib/tags/tag-autocomplete";
 
 export interface PlainSuggestionOption {
@@ -121,15 +124,17 @@ export function SmartSuggestInput({
           .filter((p) => {
             if (!normQ) return true;
             return (
-              normalizeTagSearch(p.title).includes(normQ) ||
-              normalizeTagSearch(p.slug).includes(normQ)
+              matchesIdentityQuery(p.title, query) ||
+              matchesIdentityQuery(p.slug, query)
             );
           })
           .sort((a, b) => {
             if (!normQ) return a.title.localeCompare(b.title, "pt-BR");
-            const aStarts = normalizeTagSearch(a.title).startsWith(normQ) ? 0 : 1;
-            const bStarts = normalizeTagSearch(b.title).startsWith(normQ) ? 0 : 1;
-            return aStarts - bStarts || a.title.localeCompare(b.title, "pt-BR");
+            const rA = scoreIdentityMatch(a.title, query);
+            const rB = scoreIdentityMatch(b.title, query);
+            const sA = rA < 0 ? 99 : rA;
+            const sB = rB < 0 ? 99 : rB;
+            return sA - sB || a.title.localeCompare(b.title, "pt-BR");
           })
           .slice(0, maxSuggestions);
 
@@ -197,23 +202,20 @@ export function SmartSuggestInput({
     const seen = new Set<string>();
 
     const pushCandidate = (opt: PlainSuggestionOption) => {
+      const canonVal = normalizeIdentityText(opt.value);
       const normVal = normalizeTagSearch(opt.value);
-      if (!normVal || seen.has(normVal)) return;
-      if (normVal === normQ && range.token.toLowerCase() === opt.value.toLowerCase()) {
+      const dedupeKey = opt.kind === "folder" || opt.kind === "page" ? normVal : canonVal;
+      if (!dedupeKey || seen.has(dedupeKey)) return;
+      if (
+        normVal === normQ &&
+        range.token.toLowerCase() === opt.value.toLowerCase()
+      ) {
         return;
       }
 
-      let rank = -1;
-      if (normVal.startsWith(normQ)) {
-        rank = 0;
-      } else if (normVal.split(" ").some((w) => w.startsWith(normQ))) {
-        rank = 1;
-      } else if (normVal.includes(normQ)) {
-        rank = 2;
-      }
-
+      const rank = scoreIdentityMatch(opt.value, range.token);
       if (rank >= 0) {
-        seen.add(normVal);
+        seen.add(dedupeKey);
         candidates.push({ option: opt, rank });
       }
     };

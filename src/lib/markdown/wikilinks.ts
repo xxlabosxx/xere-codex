@@ -1,3 +1,5 @@
+import { normalizeIdentityText } from "@/lib/text/gender-normalizer";
+
 export interface ExtractedWikilink {
   raw: string;
   targetTitle: string;
@@ -15,6 +17,50 @@ export interface TocHeading {
   id: string;
   text: string;
   level: 2 | 3;
+}
+
+export interface PageCitationLookup<TPage extends { title: string; slug: string }> {
+  byTitle: Map<string, TPage>;
+  bySlug: Map<string, TPage>;
+  byIdentity: Map<string, TPage>;
+}
+
+/**
+ * Constrói índice em 3 camadas para resolução de citações [[Wikilinks]]:
+ * 1) Título exato (case-insensitive)
+ * 2) Slug normalizado (ignora acentos/pontuação)
+ * 3) Identidade canônica PT-BR (ignora flexão de gênero/pronome quando não houver match exato)
+ */
+export function buildPageCitationLookup<
+  TPage extends { title: string; slug: string }
+>(pages: TPage[]): PageCitationLookup<TPage> {
+  const byTitle = new Map<string, TPage>();
+  const bySlug = new Map<string, TPage>();
+  const byIdentity = new Map<string, TPage>();
+
+  for (const p of pages) {
+    byTitle.set(p.title.toLowerCase(), p);
+    bySlug.set(p.slug, p);
+    const identityKey = normalizeIdentityText(p.title);
+    if (identityKey && !byIdentity.has(identityKey)) {
+      byIdentity.set(identityKey, p);
+    }
+  }
+
+  return { byTitle, bySlug, byIdentity };
+}
+
+export function resolvePageCitation<
+  TPage extends { title: string; slug: string }
+>(targetTitle: string, lookup: PageCitationLookup<TPage>): TPage | null {
+  const clean = targetTitle.trim();
+  if (!clean) return null;
+  return (
+    lookup.byTitle.get(clean.toLowerCase()) ??
+    lookup.bySlug.get(slugify(clean)) ??
+    lookup.byIdentity.get(normalizeIdentityText(clean)) ??
+    null
+  );
 }
 
 export function slugify(input: string): string {

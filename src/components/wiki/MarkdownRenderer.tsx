@@ -7,7 +7,12 @@ import remarkGfm from "remark-gfm";
 import type { WikiPage } from "@/lib/data/types";
 import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import { useWiki } from "@/components/providers/WikiProvider";
-import { slugify } from "@/lib/markdown/wikilinks";
+import {
+  buildPageCitationLookup,
+  resolvePageCitation,
+  slugify,
+  type PageCitationLookup,
+} from "@/lib/markdown/wikilinks";
 import { parseImageMeta } from "@/lib/markdown/rich-blocks";
 import {
   AlertTriangle,
@@ -149,13 +154,11 @@ function WikiInternalLink({
 }: {
   targetTitle: string;
   children: React.ReactNode;
-  pagesByLookup: Map<string, WikiPage>;
+  pagesByLookup: PageCitationLookup<WikiPage>;
 }) {
   const { getCategory } = useWiki();
   const [hovered, setHovered] = useState(false);
-  const targetPage =
-    pagesByLookup.get(targetTitle.toLowerCase()) ??
-    pagesByLookup.get(slugify(targetTitle));
+  const targetPage = resolvePageCitation(targetTitle, pagesByLookup);
 
   if (!targetPage) {
     return (
@@ -349,14 +352,10 @@ export function MarkdownRenderer({ content, pages }: MarkdownRendererProps) {
     caption: string;
   } | null>(null);
 
-  const pagesByLookup = useMemo(() => {
-    const map = new Map<string, WikiPage>();
-    for (const p of pages) {
-      map.set(p.title.toLowerCase(), p);
-      map.set(p.slug, p);
-    }
-    return map;
-  }, [pages]);
+  const pagesByLookup = useMemo(
+    () => buildPageCitationLookup(pages),
+    [pages]
+  );
 
   const processed = useMemo(() => preprocessObsidianMarkdown(content), [content]);
 

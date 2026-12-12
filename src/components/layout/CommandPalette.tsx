@@ -18,6 +18,7 @@ import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import {
   collectExistingTags,
   filterTagSuggestions,
+  matchesIdentityQuery,
   normalizeTagSearch,
 } from "@/lib/tags/tag-autocomplete";
 
@@ -53,33 +54,35 @@ export function CommandPalette({
     if (!normQ) return pages.slice(0, 8);
     if (rawQ.startsWith("#")) {
       return pages
-        .filter((p) => p.tags.some((t) => normalizeTagSearch(t).includes(normQ)))
+        .filter((p) => p.tags.some((t) => matchesIdentityQuery(t, rawQ)))
         .slice(0, 12);
     }
     return pages
       .filter((p) => {
-        const haystack = normalizeTagSearch(
-          [
-            p.title,
-            p.summary,
-            p.folder_path,
-            ...p.tags,
-            getCategory(p.category).label,
-          ].join(" ")
-        );
-        return haystack.includes(normQ);
+        const infoboxValues = Object.entries(p.infobox_data ?? {})
+          .filter(([k, v]) => k !== "custom_fields" && !k.startsWith("__") && typeof v === "string")
+          .map(([, v]) => v as string);
+        const haystack = [
+          p.title,
+          p.summary,
+          p.folder_path,
+          ...p.tags,
+          ...infoboxValues,
+          getCategory(p.category).label,
+        ].join(" ");
+        return matchesIdentityQuery(haystack, rawQ);
       })
       .slice(0, 12);
   }, [getCategory, pages, query]);
 
   const filteredPins = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return [];
     return pins
       .filter(
         (pin) =>
-          pin.label.toLowerCase().includes(q) ||
-          pin.short_description.toLowerCase().includes(q)
+          matchesIdentityQuery(pin.label, q) ||
+          matchesIdentityQuery(pin.short_description, q)
       )
       .slice(0, 5);
   }, [pins, query]);

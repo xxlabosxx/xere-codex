@@ -21,7 +21,10 @@ import {
 import { useWiki } from "@/components/providers/WikiProvider";
 import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
 import type { WikiPage } from "@/lib/data/types";
-import { normalizeTagSearch } from "@/lib/tags/tag-autocomplete";
+import {
+  matchesIdentityQuery,
+  normalizeTagSearch,
+} from "@/lib/tags/tag-autocomplete";
 import {
   buildCodexdleShareText,
   CODEXDLE_MODE_META,
@@ -224,7 +227,7 @@ export function CodexdleGame({ modeId }: CodexdleGameProps) {
       .filter((p) => !guessedSet.has(p.id))
       .filter((p) => {
         if (!normQ) return true;
-        return normalizeTagSearch(p.title).includes(normQ);
+        return matchesIdentityQuery(p.title, query);
       })
       .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
   }, [eligiblePages, guessedSet, query]);

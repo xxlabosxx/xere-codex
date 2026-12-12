@@ -1,4 +1,12 @@
 import type { WikiPage } from "@/lib/data/types";
+import {
+  matchesIdentityQuery,
+  normalizeBaseText,
+  normalizeIdentityText,
+  scoreIdentityMatch,
+} from "@/lib/text/gender-normalizer";
+
+export { matchesIdentityQuery, normalizeIdentityText, scoreIdentityMatch };
 
 export interface TagSuggestion {
   tag: string;
@@ -21,35 +29,59 @@ export interface CommaTokenContext {
  *   (ex: "Guil-" -> "guil", "Reino de " -> "reino de")
  */
 export function normalizeTagSearch(input: string): string {
-  return input
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/^#+/, "")
-    .replace(/[-_]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return normalizeBaseText(input);
 }
 
 /**
- * Coleta todas as tags existentes nas páginas acessíveis com contagem de uso.
+ * Coleta todas as tags existentes nas páginas acessíveis com contagem de uso,
+ * agrupando variações de gênero/acento (ex.: #aliada + #aliado, #humana + #humano)
+ * sob a grafia mais frequente.
  */
 export function collectExistingTags(
   pages: Pick<WikiPage, "tags">[]
 ): TagSuggestion[] {
-  const counts = new Map<string, number>();
+  const groups = new Map<
+    string,
+    { total: number; variants: Map<string, number> }
+  >();
 
   for (const page of pages) {
+    // Evita contar duas tags equivalentes na mesma página em duplicidade
+    const seenInPage = new Set<string>();
     for (const rawTag of page.tags) {
       const cleaned = rawTag.replace(/^#/, "").trim();
       if (!cleaned) continue;
-      const key = cleaned.toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const displayForm = cleaned.toLowerCase();
+      const canonicalKey = normalizeIdentityText(displayForm);
+      if (!canonicalKey) continue;
+
+      let group = groups.get(canonicalKey);
+      if (!group) {
+        group = { total: 0, variants: new Map() };
+        groups.set(canonicalKey, group);
+      }
+      group.variants.set(
+        displayForm,
+        (group.variants.get(displayForm) ?? 0) + 1
+      );
+      if (!seenInPage.has(canonicalKey)) {
+        seenInPage.add(canonicalKey);
+        group.total += 1;
+      }
     }
   }
 
-  return Array.from(counts.entries())
-    .map(([tag, count]) => ({ tag, count }))
+  return Array.from(groups.entries())
+    .map(([canonicalKey, { total, variants }]) => {
+      const preferredTag = Array.from(variants.entries()).sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        const aIsCanon = normalizeTagSearch(a[0]) === canonicalKey ? 0 : 1;
+        const bIsCanon = normalizeTagSearch(b[0]) === canonicalKey ? 0 : 1;
+        if (aIsCanon !== bIsCanon) return aIsCanon - bIsCanon;
+        return a[0].localeCompare(b[0], "pt-BR");
+      })[0][0];
+      return { tag: preferredTag, count: total };
+    })
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, "pt-BR"));
 }
 
@@ -72,39 +104,31 @@ export function filterTagSuggestions(
   const limit = options?.limit ?? 6;
   const allowEmpty = options?.allowEmpty ?? false;
   const excludedSet = new Set(
-    (options?.exclude ?? []).map((t) => normalizeTagSearch(t)).filter(Boolean)
+    (options?.exclude ?? []).map((t) => normalizeIdentityText(t)).filter(Boolean)
   );
 
   const normalizedQuery = normalizeTagSearch(rawQuery);
   if (!normalizedQuery) {
     if (!allowEmpty) return [];
     return allTags
-      .filter((item) => !excludedSet.has(normalizeTagSearch(item.tag)))
+      .filter((item) => !excludedSet.has(normalizeIdentityText(item.tag)))
       .slice(0, limit);
   }
 
   const scored: Array<{ item: TagSuggestion; rank: number }> = [];
 
   for (const item of allTags) {
-    const normTag = normalizeTagSearch(item.tag);
-    if (!normTag || excludedSet.has(normTag)) continue;
+    const canonTag = normalizeIdentityText(item.tag);
+    if (!canonTag || excludedSet.has(canonTag)) continue;
     // Se já é exatamente igual ao que foi digitado, não precisa poluir a lista
-    if (normTag === normalizedQuery && rawQuery.trim().toLowerCase().replace(/^#/, "") === item.tag.toLowerCase()) {
+    if (
+      normalizeTagSearch(item.tag) === normalizedQuery &&
+      rawQuery.trim().toLowerCase().replace(/^#/, "") === item.tag.toLowerCase()
+    ) {
       continue;
     }
 
-    let rank = -1;
-    if (normTag.startsWith(normalizedQuery)) {
-      rank = 0;
-    } else {
-      const words = normTag.split(" ");
-      if (words.some((w) => w.startsWith(normalizedQuery))) {
-        rank = 1;
-      } else if (normTag.includes(normalizedQuery)) {
-        rank = 2;
-      }
-    }
-
+    const rank = scoreIdentityMatch(item.tag, rawQuery);
     if (rank >= 0) {
       scored.push({ item, rank });
     }
