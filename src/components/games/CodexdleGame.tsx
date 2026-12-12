@@ -752,11 +752,10 @@ export function CodexdleGame({ modeId }: CodexdleGameProps) {
 
                       {/* Cartas das colunas comparadas */}
                       {ev.columns.map((col, colIdx) => {
-                        const isTagsCol =
-                          col.key === "tags" && col.displayValue !== NOT_INFORMED;
-                        const tagItems = isTagsCol
-                          ? col.displayValue.split(",").map((t) => t.trim())
-                          : [];
+                        const chipItems =
+                          col.items && col.items.length > 0 && col.displayValue !== NOT_INFORMED
+                            ? col.items
+                            : null;
                         const directionTitle =
                           col.direction === "higher"
                             ? " (a resposta é maior)"
@@ -795,16 +794,30 @@ export function CodexdleGame({ modeId }: CodexdleGameProps) {
                               </span>
                             )}
 
-                            {isTagsCol ? (
+                            {chipItems ? (
                               <div className="relative z-10 flex flex-wrap items-center justify-center gap-1">
-                                {tagItems.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="rounded bg-black/25 px-1.5 py-0.5 text-[10px] leading-none"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
+                                {(() => {
+                                  const matchedSet = new Set(
+                                    col.status === "partial"
+                                      ? col.matchedItems ?? []
+                                      : []
+                                  );
+                                  return chipItems.map((item, itemIdx) => {
+                                    const isMatched = matchedSet.has(item);
+                                    return (
+                                      <span
+                                        key={`${item}-${itemIdx}`}
+                                        className={`rounded px-1.5 py-0.5 text-[10px] leading-tight ${
+                                          isMatched
+                                            ? "border border-emerald-400/70 bg-emerald-500/30 font-bold text-emerald-100"
+                                            : "bg-black/25"
+                                        }`}
+                                      >
+                                        {item}
+                                      </span>
+                                    );
+                                  });
+                                })()}
                               </div>
                             ) : (
                               <span
@@ -903,7 +916,11 @@ export function CodexdleGame({ modeId }: CodexdleGameProps) {
               Últimas Respostas
             </h2>
             <span className="text-[10px] text-[var(--text-muted)]">
-              Últimos {historyEntries.length} dias
+              {historyEntries.length > 0
+                ? `Últimos ${historyEntries.length} ${
+                    historyEntries.length === 1 ? "dia" : "dias"
+                  }`
+                : "Dia #1"}
             </span>
           </div>
 
@@ -960,51 +977,57 @@ export function CodexdleGame({ modeId }: CodexdleGameProps) {
               </div>
             )}
 
-            {historyEntries.map((entry) => {
-              const cat = getCategory(entry.page.category);
-              const pastRun = runsByKey[runStorageKey(modeId, entry.dateKey)];
-              return (
-                <div
-                  key={entry.dateKey}
-                  className="rounded-xl border p-2.5 text-xs transition hover:border-amber-500/30"
-                  style={{
-                    backgroundColor: "var(--bg-canvas)",
-                    borderColor: "var(--border-subtle)",
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                    <span>
-                      #{entry.dayNumber} · {formatDateKeyBR(entry.dateKey)}
-                    </span>
-                    {pastRun?.status === "won" ? (
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-                        {pastRun.guessedPageIds.length}/{MAX_CODEXDLE_ATTEMPTS}
+            {historyEntries.length === 0 ? (
+              <p className="px-1 py-2 text-center text-[11px] text-[var(--text-muted)]">
+                O histórico dos dias anteriores começará a aparecer a partir de amanhã.
+              </p>
+            ) : (
+              historyEntries.map((entry) => {
+                const cat = getCategory(entry.page.category);
+                const pastRun = runsByKey[runStorageKey(modeId, entry.dateKey)];
+                return (
+                  <div
+                    key={entry.dateKey}
+                    className="rounded-xl border p-2.5 text-xs transition hover:border-amber-500/30"
+                    style={{
+                      backgroundColor: "var(--bg-canvas)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                      <span>
+                        #{entry.dayNumber} · {formatDateKeyBR(entry.dateKey)}
                       </span>
-                    ) : pastRun?.status === "lost" ? (
-                      <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
-                        X/{MAX_CODEXDLE_ATTEMPTS}
+                      {pastRun?.status === "won" ? (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                          {pastRun.guessedPageIds.length}/{MAX_CODEXDLE_ATTEMPTS}
+                        </span>
+                      ) : pastRun?.status === "lost" ? (
+                        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
+                          X/{MAX_CODEXDLE_ATTEMPTS}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] opacity-60">—</span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <Link
+                        href={`/wiki/${entry.page.slug}`}
+                        className="truncate font-semibold text-[var(--text-primary)] hover:text-amber-400 hover:underline"
+                      >
+                        {entry.page.title}
+                      </Link>
+                      <span
+                        className="shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold"
+                        style={getCategoryBadgeStyle(cat.color)}
+                      >
+                        {cat.label}
                       </span>
-                    ) : (
-                      <span className="text-[10px] opacity-60">—</span>
-                    )}
+                    </div>
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <Link
-                      href={`/wiki/${entry.page.slug}`}
-                      className="truncate font-semibold text-[var(--text-primary)] hover:text-amber-400 hover:underline"
-                    >
-                      {entry.page.title}
-                    </Link>
-                    <span
-                      className="shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold"
-                      style={getCategoryBadgeStyle(cat.color)}
-                    >
-                      {cat.label}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       </div>

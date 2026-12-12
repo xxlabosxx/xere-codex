@@ -14,6 +14,7 @@ import {
   computeGraphDistance,
   evaluateCodexdleGuess,
   formatCleanFolder,
+  getDailyEditionNumber,
   getRecentCodexdleHistory,
   NOT_INFORMED,
   parseDangerRank,
@@ -77,6 +78,26 @@ describe("codexdle engine (4 modos + parsers estilo Pokedle)", () => {
     });
     expect(compareTags(["a", "b", "c"], ["a"]).displayValue).toBe("#a, #b, #c");
     expect(compareTextField("", "Elfo").displayValue).toBe(NOT_INFORMED);
+
+    // Campos separados por vírgula: ordem invertida dá match, item em comum dá partial e retorna chips
+    const multiExact = compareTextField(
+      "Associação da guilda, Calamidade",
+      "Calamidade, Associação da guilda"
+    );
+    expect(multiExact.status).toBe("match");
+    expect(multiExact.items).toEqual(["Associação da guilda", "Calamidade"]);
+
+    const multiPartial = compareTextField(
+      "Associação da guilda, Calamidade",
+      "Calamidade"
+    );
+    expect(multiPartial.status).toBe("partial");
+    expect(multiPartial.items).toEqual(["Associação da guilda", "Calamidade"]);
+    expect(multiPartial.matchedItems).toEqual(["Calamidade"]);
+
+    const tagPartial = compareTags(["a", "b", "c"], ["b"]);
+    expect(tagPartial.status).toBe("partial");
+    expect(tagPartial.matchedItems).toEqual(["#b"]);
   });
 
   it("avalia modo Personagem com Altura/Peso (setas ⬆️/⬇️) e sem expor Jogador", () => {
@@ -273,9 +294,18 @@ describe("codexdle engine (4 modos + parsers estilo Pokedle)", () => {
     expect(pickDailyPageForMode(pages, "2026-12-12", "character")?.id).toBe(
       pickDailyPageForMode([...pages].reverse(), "2026-12-12", "character")?.id
     );
-    const hist = getRecentCodexdleHistory(pages, "2026-12-12", "character", 5);
-    expect(hist).toHaveLength(5);
-    expect(hist.some((h) => h.dateKey === "2026-12-12")).toBe(false);
+    // Dia #1 (2026-12-12) não gera histórico artificial de dias anteriores
+    expect(getDailyEditionNumber("2026-12-12")).toBe(1);
+    expect(getRecentCodexdleHistory(pages, "2026-12-12", "character", 5)).toHaveLength(
+      0
+    );
+
+    // Em 2026-12-15 (Dia #4) mostra exatamente os 3 dias anteriores (14, 13, 12)
+    expect(getDailyEditionNumber("2026-12-15")).toBe(4);
+    const hist = getRecentCodexdleHistory(pages, "2026-12-15", "character", 10);
+    expect(hist).toHaveLength(3);
+    expect(hist.map((h) => h.dayNumber)).toEqual([3, 2, 1]);
+    expect(hist.some((h) => h.dateKey === "2026-12-15")).toBe(false);
 
     const runs: Record<string, StoredCodexdleRun> = {
       "character:2026-12-10": {

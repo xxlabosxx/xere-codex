@@ -10,6 +10,10 @@ export interface CodexdleColumnResult {
   key: string;
   label: string;
   displayValue: string;
+  /** Itens individuais quando o campo possui múltiplos valores (ex.: separados por vírgula ou tags) */
+  items?: string[];
+  /** Subconjunto de `items` que coincidiu com a resposta (para destaque em células parciais) */
+  matchedItems?: string[];
   status: ClueMatchStatus;
   direction?: ClueDirection;
 }
@@ -52,7 +56,7 @@ export interface CodexdleWorldContext {
 
 export const MAX_CODEXDLE_ATTEMPTS = 8;
 export const NOT_INFORMED = "Não informado";
-export const CODEXDLE_EPOCH_DATE = "2026-01-01";
+export const CODEXDLE_EPOCH_DATE = "2026-12-12";
 const BRAZIL_TZ = "America/Sao_Paulo";
 
 export const CODEXDLE_MODE_META: Record<
@@ -258,58 +262,111 @@ export function parseDangerRank(raw: unknown): number | null {
   return null;
 }
 
-function extractComparisonTokens(text: string): string[] {
-  const cleaned = cleanInfoboxDisplay(text);
+/**
+ * Separa um campo de identificação em itens individuais quando contém vírgulas ou ponto-e-vírgula.
+ */
+export function splitMultiValues(raw: unknown): string[] {
+  const cleaned = cleanInfoboxDisplay(raw);
   if (!cleaned) return [];
-  const norm = normalizeTagSearch(cleaned);
-  if (!norm) return [];
-  return norm
-    .split(/[\s/,;|()\-–—]+/)
-    .map((t) => t.trim())
-    .filter(
-      (t) =>
-        t.length >= 2 &&
-        !["de", "da", "do", "das", "dos", "em", "na", "no", "ou"].includes(t)
-    );
+  return cleaned
+    .split(/[,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 /**
- * Compara dois valores textuais da Infobox tratando ausência como "Não informado".
+ * Compara dois valores textuais da Infobox (incluindo listas separadas por vírgula)
+ * tratando ausência como "Não informado".
+ * - Ordem dos itens separados por vírgula não importa para dar "match" exato.
+ * - Qualquer item em comum (ou subparte separada por "/") resulta em "partial".
  */
 export function compareTextField(
   guessRaw: unknown,
   targetRaw: unknown
-): { displayValue: string; status: ClueMatchStatus; direction: ClueDirection } {
-  const guessClean = cleanInfoboxDisplay(guessRaw);
-  const targetClean = cleanInfoboxDisplay(targetRaw);
+): {
+  displayValue: string;
+  items?: string[];
+  matchedItems?: string[];
+  status: ClueMatchStatus;
+  direction: ClueDirection;
+} {
+  const guessItems = splitMultiValues(guessRaw);
+  const targetItems = splitMultiValues(targetRaw);
 
-  if (!guessClean && !targetClean) {
+  if (guessItems.length === 0 && targetItems.length === 0) {
     return { displayValue: NOT_INFORMED, status: "match", direction: null };
   }
-  if (!guessClean) {
+  if (guessItems.length === 0) {
     return { displayValue: NOT_INFORMED, status: "miss", direction: null };
   }
-  if (!targetClean) {
-    return { displayValue: guessClean, status: "miss", direction: null };
+
+  const displayValue = guessItems.join(", ");
+  const items = guessItems.length > 1 ? guessItems : undefined;
+
+  if (targetItems.length === 0) {
+    return { displayValue, items, status: "miss", direction: null };
   }
 
-  const normGuess = normalizeTagSearch(guessClean);
-  const normTarget = normalizeTagSearch(targetClean);
-  if (normGuess === normTarget) {
-    return { displayValue: guessClean, status: "match", direction: null };
+  const gNormSet = new Set(guessItems.map((i) => normalizeTagSearch(i)).filter(Boolean));
+  const tNormSet = new Set(targetItems.map((i) => normalizeTagSearch(i)).filter(Boolean));
+
+  // 1. Match exato de conjunto (independente da ordem das vírgulas)
+  if (
+    gNormSet.size > 0 &&
+    gNormSet.size === tNormSet.size &&
+    [...gNormSet].every((item) => tNormSet.has(item))
+  ) {
+    return {
+      displayValue,
+      items,
+      matchedItems: items,
+      status: "match",
+      direction: null,
+    };
   }
 
-  if (normGuess.includes(normTarget) || normTarget.includes(normGuess)) {
-    return { displayValue: guessClean, status: "partial", direction: null };
+  // 2. Parcial: pelo menos um item exato em comum
+  const exactMatches = guessItems.filter((item) =>
+    tNormSet.has(normalizeTagSearch(item))
+  );
+  if (exactMatches.length > 0) {
+    return {
+      displayValue,
+      items,
+      matchedItems: items ? exactMatches : undefined,
+      status: "partial",
+      direction: null,
+    };
   }
 
-  const guessTokens = new Set(extractComparisonTokens(guessClean));
-  const targetTokens = extractComparisonTokens(targetClean);
-  const hasSharedToken = targetTokens.some((t) => guessTokens.has(t));
+  // 3. Parcial: subpartes separadas por "/" ou contenção direta entre itens (ex.: "Elfo da floresta / Humano" vs "Elfo da floresta")
+  const expandSubparts = (entry: string) =>
+    entry
+      .split(/\s*\/\s*/)
+      .map((part) => normalizeTagSearch(part))
+      .filter((part) => part.length >= 2);
+
+  const tSub = targetItems.flatMap(expandSubparts);
+  const tSubSet = new Set(tSub);
+
+  const subMatchedItems = guessItems.filter((entry) => {
+    const gSub = expandSubparts(entry);
+    return gSub.some(
+      (g) =>
+        tSubSet.has(g) ||
+        tSub.some(
+          (t) =>
+            (g.length >= 4 && t.includes(g)) ||
+            (t.length >= 4 && g.includes(t))
+        )
+    );
+  });
 
   return {
-    displayValue: guessClean,
-    status: hasSharedToken ? "partial" : "miss",
+    displayValue,
+    items,
+    matchedItems: items && subMatchedItems.length > 0 ? subMatchedItems : undefined,
+    status: subMatchedItems.length > 0 ? "partial" : "miss",
     direction: null,
   };
 }
@@ -382,7 +439,13 @@ export function compareFolderPaths(
 export function compareTags(
   guessTags: string[],
   targetTags: string[]
-): { displayValue: string; status: ClueMatchStatus; direction: ClueDirection } {
+): {
+  displayValue: string;
+  items?: string[];
+  matchedItems?: string[];
+  status: ClueMatchStatus;
+  direction: ClueDirection;
+} {
   const gClean = guessTags.map((t) => t.trim()).filter(Boolean);
   const tClean = targetTags.map((t) => t.trim()).filter(Boolean);
 
@@ -393,27 +456,39 @@ export function compareTags(
     return { displayValue: NOT_INFORMED, status: "miss", direction: null };
   }
 
-  const displayValue = gClean.map((t) => `#${t}`).join(", ");
+  const tagItems = gClean.map((t) => `#${t}`);
+  const displayValue = tagItems.join(", ");
 
   if (tClean.length === 0) {
-    return { displayValue, status: "miss", direction: null };
+    return { displayValue, items: tagItems, status: "miss", direction: null };
   }
 
   const gSet = new Set(gClean.map((t) => normalizeTagSearch(t)));
   const tSet = new Set(tClean.map((t) => normalizeTagSearch(t)));
 
-  let intersection = 0;
-  for (const tag of gSet) {
-    if (tSet.has(tag)) intersection += 1;
-  }
+  const matchedTagItems = tagItems.filter((_, idx) =>
+    tSet.has(normalizeTagSearch(gClean[idx]))
+  );
 
-  if (intersection === gSet.size && intersection === tSet.size) {
-    return { displayValue, status: "match", direction: null };
+  if (matchedTagItems.length > 0 && gSet.size === tSet.size && [...gSet].every((t) => tSet.has(t))) {
+    return {
+      displayValue,
+      items: tagItems,
+      matchedItems: tagItems,
+      status: "match",
+      direction: null,
+    };
   }
-  if (intersection > 0) {
-    return { displayValue, status: "partial", direction: null };
+  if (matchedTagItems.length > 0) {
+    return {
+      displayValue,
+      items: tagItems,
+      matchedItems: matchedTagItems,
+      status: "partial",
+      direction: null,
+    };
   }
-  return { displayValue, status: "miss", direction: null };
+  return { displayValue, items: tagItems, status: "miss", direction: null };
 }
 
 /**
@@ -865,6 +940,8 @@ export function getRecentCodexdleHistory(
   const entries: DailyHistoryEntry[] = [];
   for (let offset = 1; offset <= daysCount; offset += 1) {
     const dateKey = shiftDateKey(todayKey, -offset);
+    // Não gera histórico artificial para datas anteriores ao Dia #1
+    if (dateKey < CODEXDLE_EPOCH_DATE) break;
     const page = pickDailyPageForMode(eligible, dateKey, modeId);
     if (!page) continue;
     entries.push({

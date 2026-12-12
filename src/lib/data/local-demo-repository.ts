@@ -49,7 +49,7 @@ import {
   isActiveUser,
 } from "@/lib/permissions";
 
-const STORAGE_KEY = "rpg_wiki_demo_store_v1";
+const STORAGE_KEY = "rpg_wiki_demo_store_v2";
 
 function newId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
