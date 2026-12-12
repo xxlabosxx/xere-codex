@@ -31,6 +31,7 @@ import type {
 } from "@/lib/data/types";
 import {
   DEFAULT_CATEGORIES,
+  mergeBuiltinCategoryFields,
   resolveCategoryMeta,
   UNCATEGORIZED_ID,
 } from "@/lib/data/infobox-templates";
@@ -317,7 +318,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     const raw = supabaseEnabled
       ? sbData.categories
       : demoState.categories ?? DEFAULT_CATEGORIES;
-    return [...raw].sort((a, b) => a.order - b.order);
+    return mergeBuiltinCategoryFields([...raw]).sort((a, b) => a.order - b.order);
   }, [demoState.categories, sbData.categories, supabaseEnabled]);
 
   const getCategory = useCallback(

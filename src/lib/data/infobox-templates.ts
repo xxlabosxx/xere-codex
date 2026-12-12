@@ -59,8 +59,10 @@ export const DEFAULT_CATEGORIES: WikiCategory[] = [
     fields: [
       { key: "region", label: "Reino / Região", placeholder: "Nome do reino ou região" },
       { key: "location_type", label: "Tipo", placeholder: "Tipo do local" },
+      { key: "climate", label: "Clima / Bioma", placeholder: "Ex.: Floresta, Montanha, Costeiro, Deserto" },
+      { key: "danger_level", label: "Nível de Perigo", placeholder: "Ex.: Seguro, Baixo, Médio, Alto, Mortal" },
       { key: "ruler", label: "Governante / Líder", placeholder: "Nome do governante ou líder" },
-      { key: "population", label: "População", placeholder: "População estimada" },
+      { key: "population", label: "População", placeholder: "Ex.: 1.200 ou 50 mil" },
       { key: "factions", label: "Facções Presentes", placeholder: "Facções presentes no local" },
       { key: "notable_places", label: "Pontos de Interesse", placeholder: "Pontos de interesse do local" },
       { key: "status", label: "Status", placeholder: "Situação atual do local" },
@@ -79,6 +81,9 @@ export const DEFAULT_CATEGORIES: WikiCategory[] = [
       { key: "class_or_role", label: "Classe / Ocupação", placeholder: "Classe ou ocupação" },
       { key: "affiliation", label: "Afiliação", placeholder: "Facção ou organização" },
       { key: "current_location", label: "Localização Atual", placeholder: "Localização atual" },
+      { key: "height", label: "Altura", placeholder: "Ex.: 1.80m ou 180cm" },
+      { key: "weight", label: "Peso", placeholder: "Ex.: 75kg" },
+      { key: "age", label: "Idade", placeholder: "Ex.: 28 anos" },
       { key: "first_appearance", label: "Primeira Aparição", placeholder: "Sessão ou evento de estreia" },
       { key: "player_name", label: "Jogador (se PJ)", placeholder: "Nome do jogador (deixe vazio para NPC)" },
       { key: "status", label: "Status", placeholder: "Status atual do personagem" },
@@ -94,9 +99,12 @@ export const DEFAULT_CATEGORIES: WikiCategory[] = [
     order: 2,
     fields: [
       { key: "item_type", label: "Tipo", placeholder: "Tipo do item" },
-      { key: "rarity", label: "Raridade", placeholder: "Raridade do item" },
+      { key: "rarity", label: "Raridade", placeholder: "Ex.: Comum, Incomum, Raro, Lendário" },
       { key: "owner", label: "Portador Atual", placeholder: "Nome do portador atual" },
       { key: "origin", label: "Origem", placeholder: "Origem do item" },
+      { key: "attunement", label: "Sintonização", placeholder: "Ex.: Sim ou Não" },
+      { key: "estimated_value", label: "Valor Estimado", placeholder: "Ex.: 500 po" },
+      { key: "item_weight", label: "Peso", placeholder: "Ex.: 2.5kg" },
       { key: "properties", label: "Propriedades", placeholder: "Resumo de efeitos ou habilidades" },
       { key: "status", label: "Status", placeholder: "Status atual do item" },
     ],
@@ -256,6 +264,42 @@ export function buildCategoryFromInput(
     fields: normalizeCategoryFields(input.fields),
     order,
   };
+}
+
+export function mergeBuiltinCategoryFields(
+  categories: WikiCategory[]
+): WikiCategory[] {
+  const defaultById = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c]));
+  const codexNewKeysByCat: Record<string, string[]> = {
+    character: ["height", "weight", "age"],
+    item: ["attunement", "estimated_value", "item_weight"],
+    location: ["climate", "danger_level"],
+  };
+
+  return categories.map((cat) => {
+    const extraKeys = codexNewKeysByCat[cat.id];
+    const builtin = defaultById.get(cat.id);
+    if (!extraKeys || !builtin) return cat;
+
+    const existingKeys = new Set(cat.fields.map((f) => f.key));
+    const missingFields = builtin.fields.filter(
+      (f) => extraKeys.includes(f.key) && !existingKeys.has(f.key)
+    );
+    if (missingFields.length === 0) return cat;
+
+    // Insere os campos novos antes de "status" (se houver), ou ao final
+    const statusIdx = cat.fields.findIndex((f) => f.key === "status");
+    const nextFields =
+      statusIdx >= 0
+        ? [
+            ...cat.fields.slice(0, statusIdx),
+            ...missingFields,
+            ...cat.fields.slice(statusIdx),
+          ]
+        : [...cat.fields, ...missingFields];
+
+    return { ...cat, fields: nextFields };
+  });
 }
 
 export const PIN_TYPES: Record<

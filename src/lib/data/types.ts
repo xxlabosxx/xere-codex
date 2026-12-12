@@ -62,6 +62,8 @@ export interface InfoboxData {
   // location
   region?: string;
   location_type?: string;
+  climate?: string;
+  danger_level?: string;
   ruler?: string;
   population?: string;
   factions?: string;
@@ -71,6 +73,9 @@ export interface InfoboxData {
   class_or_role?: string;
   affiliation?: string;
   current_location?: string;
+  height?: string;
+  weight?: string;
+  age?: string;
   first_appearance?: string;
   player_name?: string;
   // item
@@ -78,6 +83,9 @@ export interface InfoboxData {
   rarity?: string;
   owner?: string;
   origin?: string;
+  estimated_value?: string;
+  item_weight?: string;
+  attunement?: string;
   properties?: string;
   // faction
   leader?: string;

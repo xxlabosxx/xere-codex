@@ -14,6 +14,7 @@ import {
   Folder,
   FolderPlus,
   FolderTree,
+  Gamepad2,
   Hash,
   Home,
   LogOut,
@@ -1643,6 +1644,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Network className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Grafo</span>
+          </Link>
+
+          <Link
+            href="/games"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              pathname.startsWith("/games")
+                ? "bg-[var(--accent-soft)] text-amber-500"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            }`}
+            title="Jogos diários do Codex"
+          >
+            <Gamepad2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Jogos</span>
           </Link>
 
           {staff && (

@@ -81,6 +81,21 @@ body {
   font-family: var(--font-mono);
 }
 
+@keyframes codexdle-flip {
+  0% {
+    opacity: 0;
+    transform: perspective(500px) rotateX(-65deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(500px) rotateX(0deg) scale(1);
+  }
+}
+
+.codexdle-card-reveal {
+  animation: codexdle-flip 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
 /* Estilo enciclopédico para conteúdo Markdown da Wiki */
 .wiki-prose {
   color: var(--text-primary);
