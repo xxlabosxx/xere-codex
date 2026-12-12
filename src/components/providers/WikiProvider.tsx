@@ -314,6 +314,32 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   const demoSnapshot = useMemo(() => getVisibleSnapshot(demoState), [demoState]);
 
   const settings = supabaseEnabled ? sbData.settings : demoState.settings;
+
+  // Sincroniza dinamicamente o favicon/ícone da aba do navegador com settings.logo_url
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const iconUrl = settings.logo_url?.trim() || "";
+    const managedAttr = "data-codex-favicon";
+    const existingManaged = document.head.querySelectorAll(
+      `link[${managedAttr}="true"]`
+    );
+
+    if (!iconUrl) {
+      existingManaged.forEach((el) => el.remove());
+      return;
+    }
+
+    // Remove ícones padrão gerenciados anteriormente para forçar atualização no navegador
+    existingManaged.forEach((el) => el.remove());
+
+    for (const rel of ["icon", "shortcut icon", "apple-touch-icon"]) {
+      const link = document.createElement("link");
+      link.rel = rel;
+      link.href = iconUrl;
+      link.setAttribute(managedAttr, "true");
+      document.head.appendChild(link);
+    }
+  }, [settings.logo_url]);
   const categories = useMemo(() => {
     const raw = supabaseEnabled
       ? sbData.categories

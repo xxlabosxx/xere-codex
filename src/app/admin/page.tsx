@@ -1,10 +1,11 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Check,
   Copy,
+  Globe,
   History,
   Link as LinkIcon,
   RefreshCw,
@@ -13,10 +14,16 @@ import {
   Shield,
   ShieldAlert,
   Trash2,
+  Upload,
   Users,
+  X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import type { AuditEntityType, UserRole } from "@/lib/data/types";
+import {
+  optimizeImageForStorage,
+  validateImageFile,
+} from "@/lib/media/image-optimizer";
 import {
   canApproveUsers,
   canAssignRoles,
@@ -60,13 +67,18 @@ function AdminContent() {
   // Settings form
   const [worldName, setWorldName] = useState(settings.world_name);
   const [description, setDescription] = useState(settings.description);
+  const [logoUrl, setLogoUrl] = useState(settings.logo_url ?? "");
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [processingLogo, setProcessingLogo] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setWorldName(settings.world_name);
     setDescription(settings.description);
-  }, [settings.world_name, settings.description]);
+    setLogoUrl(settings.logo_url ?? "");
+  }, [settings.world_name, settings.description, settings.logo_url]);
 
   const filteredAuditLogs = useMemo(() => {
     if (auditFilter === "all") return auditLogs;
@@ -148,14 +160,43 @@ function AdminContent() {
     }
   };
 
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setLogoError(null);
+    const validationErr = validateImageFile(file, 2 * 1024 * 1024);
+    if (validationErr) {
+      setLogoError(validationErr);
+      return;
+    }
+
+    setProcessingLogo(true);
+    try {
+      const optimized = await optimizeImageForStorage(file, {
+        maxWidth: 128,
+        quality: 0.9,
+      });
+      setLogoUrl(optimized.dataUrl);
+      setSettingsSaved(false);
+    } catch {
+      setLogoError("Não foi possível processar a imagem selecionada.");
+    } finally {
+      setProcessingLogo(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
     setSettingsSaved(false);
+    setLogoError(null);
     try {
       await updateSettings({
         world_name: worldName.trim(),
         description: description.trim(),
+        logo_url: logoUrl.trim() || null,
       });
       setSettingsSaved(true);
     } finally {
@@ -662,6 +703,96 @@ function AdminContent() {
                 borderColor: "var(--border-subtle)",
               }}
             />
+          </div>
+
+          {/* Ícone do Site (Favicon / Aba do Navegador) */}
+          <div className="space-y-2.5 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+            <label className="block text-xs font-medium text-[var(--text-muted)]">
+              Ícone do Site (Favicon da aba do navegador)
+            </label>
+
+            {/* Pré-visualização da aba */}
+            <div className="flex items-center gap-3">
+              <div
+                className="inline-flex max-w-[260px] items-center gap-2 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs shadow-sm"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {logoUrl.trim() ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={logoUrl.trim()}
+                    alt="Prévia do ícone"
+                    className="h-4 w-4 shrink-0 rounded-sm object-contain"
+                  />
+                ) : (
+                  <Globe className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                )}
+                <span className="truncate font-medium">
+                  {worldName.trim() || "Codex"}
+                </span>
+                <X className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-60" />
+              </div>
+
+              {logoUrl.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogoUrl("");
+                    setSettingsSaved(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium text-rose-400 transition hover:bg-rose-500/10"
+                  style={{ borderColor: "rgba(244, 63, 94, 0.35)" }}
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Remover
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={logoUrl}
+                onChange={(e) => {
+                  setLogoUrl(e.target.value);
+                  setSettingsSaved(false);
+                  setLogoError(null);
+                }}
+                placeholder="Cole a URL de um ícone (PNG, WebP, SVG ou ICO)..."
+                className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-xs outline-none focus:border-amber-500"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              />
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon"
+                onChange={(e) => void handleLogoUpload(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={processingLogo}
+                onClick={() => logoInputRef.current?.click()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:bg-[var(--bg-hover)] hover:text-amber-400 disabled:opacity-50"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <Upload className="h-3.5 w-3.5 text-amber-500" />
+                {processingLogo ? "Otimizando..." : "Enviar imagem"}
+              </button>
+            </div>
+
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Imagens enviadas são reduzidas automaticamente para 128px em WebP super leve.
+            </p>
+            {logoError && (
+              <p className="text-xs text-rose-400">{logoError}</p>
+            )}
           </div>
 
           <div className="flex items-center gap-3">
