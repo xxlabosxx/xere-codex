@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  Activity,
   Check,
   Copy,
   Globe,
@@ -18,6 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { WikiHealthPanel } from "@/components/admin/WikiHealthPanel";
 import { useWiki } from "@/components/providers/WikiProvider";
 import type { AuditEntityType, UserRole } from "@/lib/data/types";
 import {
@@ -32,7 +34,7 @@ import {
 } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/utils";
 
-type AdminTab = "users" | "audit" | "trash" | "settings";
+type AdminTab = "users" | "health" | "audit" | "trash" | "settings";
 
 function AdminContent() {
   const searchParams = useSearchParams();
@@ -232,6 +234,18 @@ function AdminContent() {
               {pendingUsers.length}
             </span>
           )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab("health")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+            activeTab === "health"
+              ? "bg-[var(--accent-soft)] text-amber-400"
+              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          }`}
+        >
+          <Activity className="h-3.5 w-3.5" />
+          Saúde da Wiki
         </button>
 
         <button
@@ -494,6 +508,9 @@ function AdminContent() {
           </div>
         </div>
       )}
+
+      {/* Aba Saúde da Wiki */}
+      {activeTab === "health" && <WikiHealthPanel />}
 
       {/* Aba Auditoria */}
       {activeTab === "audit" && (
