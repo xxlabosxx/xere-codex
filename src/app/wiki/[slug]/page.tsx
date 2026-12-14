@@ -1,6 +1,6 @@
 "use client";
 
-import React, { use, useMemo, useState } from "react";
+import React, { use, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
+import { ExportPageButton } from "@/components/wiki/ExportPageButton";
 import { InfoboxCard } from "@/components/wiki/InfoboxCard";
 import { MarkdownRenderer } from "@/components/wiki/MarkdownRenderer";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
@@ -46,6 +47,7 @@ export default function WikiArticlePage({
   const [spoilerModalOpen, setSpoilerModalOpen] = useState(false);
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
   const [savingAccess, setSavingAccess] = useState(false);
+  const articleExportRef = useRef<HTMLDivElement | null>(null);
 
   const page = useMemo(
     () => pages.find((p) => p.slug === slug),
@@ -144,10 +146,16 @@ export default function WikiArticlePage({
   const updater = page.updated_by ? profilesById.get(page.updated_by) : null;
 
   return (
-    <div className="mx-auto max-w-7xl p-4 lg:p-8">
+    <div
+      ref={articleExportRef}
+      className="mx-auto max-w-7xl p-4 lg:p-8 print:max-w-none print:p-2"
+    >
       {/* Banner de Spoiler */}
       {page.is_spoiler && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+        <div
+          data-export-ignore="true"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-300 print:hidden"
+        >
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
             <span>
@@ -219,7 +227,15 @@ export default function WikiArticlePage({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          data-export-ignore="true"
+          className="flex flex-wrap items-center gap-2 print:hidden"
+        >
+          <ExportPageButton
+            targetRef={articleExportRef}
+            slug={page.slug}
+            title={page.title}
+          />
           {canEdit && (
             <Link
               href={`/wiki/${page.slug}/edit`}
@@ -260,7 +276,8 @@ export default function WikiArticlePage({
 
           {/* Backlinks & Auditoria da Página */}
           <section
-            className="mt-10 space-y-4 border-t pt-6"
+            data-export-ignore="true"
+            className="mt-10 space-y-4 border-t pt-6 print:hidden"
             style={{ borderColor: "var(--border-subtle)" }}
           >
             <div>
@@ -319,7 +336,8 @@ export default function WikiArticlePage({
 
           {headings.length > 0 && (
             <div
-              className="rounded-xl border p-4"
+              data-export-ignore="true"
+              className="rounded-xl border p-4 print:hidden"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-subtle)",

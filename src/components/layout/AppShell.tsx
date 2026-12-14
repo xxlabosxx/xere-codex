@@ -1550,7 +1550,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Topbar */}
       <header
-        className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b px-3 lg:px-5"
+        className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b px-3 lg:px-5 print:hidden"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
@@ -1739,7 +1739,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Desktop Sidebar */}
         {sidebarOpen && (
           <aside
-            className="hidden w-64 shrink-0 border-r lg:block"
+            className="hidden w-64 shrink-0 border-r lg:block print:hidden"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-subtle)",
@@ -1753,7 +1753,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-40 flex lg:hidden">
+          <div className="fixed inset-0 z-40 flex lg:hidden print:hidden">
             <div
               className="fixed inset-0 bg-black/60"
               onClick={() => setMobileMenuOpen(false)}

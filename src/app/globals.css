@@ -252,3 +252,16 @@ body {
   color: var(--text-primary) !important;
   border: 1px solid var(--border-subtle);
 }
+
+/* Impressão / Exportação PDF limpa mantendo as cores do tema */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    background-color: var(--bg-canvas) !important;
+    color: var(--text-primary) !important;
+  }
+}
