@@ -115,6 +115,10 @@ export interface WikiContextValue {
   approveUser: (userId: string, role?: UserRole) => Promise<void>;
   changeUserRole: (userId: string, role: UserRole) => Promise<void>;
   setUserStatus: (userId: string, status: UserStatus) => Promise<void>;
+  deleteUser: (
+    userId: string,
+    metadata?: { display_name?: string; email?: string }
+  ) => Promise<void>;
   updateSettings: (
     partial: Partial<Pick<WikiSettings, "world_name" | "description" | "logo_url" | "theme">>
   ) => Promise<void>;
@@ -894,6 +898,22 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     [currentUser, demoState, refresh, supabaseEnabled]
   );
 
+  const deleteUser = useCallback(
+    async (
+      userId: string,
+      metadata?: { display_name?: string; email?: string }
+    ) => {
+      if (!supabaseEnabled) {
+        setDemoState(demoActions.deleteUser(demoState, userId));
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      await supabaseRepository.deleteUser(currentUser.id, userId, metadata);
+      await refresh();
+    },
+    [currentUser, demoState, refresh, supabaseEnabled]
+  );
+
   const updateSettings = useCallback(
     async (
       partial: Partial<Pick<WikiSettings, "world_name" | "description" | "logo_url" | "theme">>
@@ -1074,6 +1094,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     approveUser,
     changeUserRole,
     setUserStatus,
+    deleteUser,
     updateSettings,
     regenerateInviteToken,
     createCategory,

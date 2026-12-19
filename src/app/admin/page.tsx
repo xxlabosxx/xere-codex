@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { WikiHealthPanel } from "@/components/admin/WikiHealthPanel";
 import { useWiki } from "@/components/providers/WikiProvider";
-import type { AuditEntityType, UserRole } from "@/lib/data/types";
+import type { AuditEntityType, UserProfile, UserRole } from "@/lib/data/types";
 import {
   optimizeImageForStorage,
   validateImageFile,
@@ -50,6 +50,7 @@ function AdminContent() {
     approveUser,
     changeUserRole,
     setUserStatus,
+    deleteUser,
     restorePage,
     restorePin,
     updateSettings,
@@ -65,6 +66,10 @@ function AdminContent() {
   const [auditFilter, setAuditFilter] = useState<AuditEntityType | "all">("all");
   const [roleChoices, setRoleChoices] = useState<Record<string, UserRole>>({});
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [pendingDeleteUser, setPendingDeleteUser] =
+    useState<UserProfile | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [deleteUserError, setDeleteUserError] = useState<string | null>(null);
 
   // Settings form
   const [worldName, setWorldName] = useState(settings.world_name);
@@ -104,6 +109,7 @@ function AdminContent() {
     "user.role_changed": "Cargo alterado",
     "user.revoked": "Acesso revogado",
     "user.reactivated": "Acesso reativado",
+    "user.deleted": "Usuário excluído",
     "settings.updated": "Configurações atualizadas",
     "settings.invite_rotated": "Link de convite regenerado",
     "obsidian.imported": "Vault Obsidian importado",
@@ -186,6 +192,27 @@ function AdminContent() {
       setLogoError("Não foi possível processar a imagem selecionada.");
     } finally {
       setProcessingLogo(false);
+    }
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!pendingDeleteUser || deletingUser) return;
+    setDeletingUser(true);
+    setDeleteUserError(null);
+    try {
+      await deleteUser(pendingDeleteUser.id, {
+        display_name: pendingDeleteUser.display_name,
+        email: pendingDeleteUser.email ?? undefined,
+      });
+      setPendingDeleteUser(null);
+    } catch (err) {
+      setDeleteUserError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível excluir o usuário."
+      );
+    } finally {
+      setDeletingUser(false);
     }
   };
 
@@ -419,6 +446,20 @@ function AdminContent() {
                           <Check className="h-3.5 w-3.5" />
                           Aceitar na Mesa
                         </button>
+                        {isAdminUser && user.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteUserError(null);
+                              setPendingDeleteUser(user);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10"
+                            title={`Excluir ${user.display_name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Excluir
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -494,6 +535,19 @@ function AdminContent() {
                           }`}
                         >
                           {user.status === "revoked" ? "Reativar" : "Revogar"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteUserError(null);
+                            setPendingDeleteUser(user);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 font-medium text-rose-400 transition hover:bg-rose-500/20"
+                          title={`Excluir usuário ${user.display_name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Excluir
                         </button>
                       </>
                     ) : (
@@ -827,6 +881,81 @@ function AdminContent() {
             )}
           </div>
         </form>
+      )}
+      {/* Modal de confirmação de exclusão de usuário */}
+      {pendingDeleteUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!deletingUser) setPendingDeleteUser(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl border p-5 shadow-2xl"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-rose-400">
+                  Excluir usuário
+                </h3>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Tem certeza que deseja excluir{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    {pendingDeleteUser.display_name}
+                  </strong>{" "}
+                  ({pendingDeleteUser.email})?
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setPendingDeleteUser(null)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+                aria-label="Fechar"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
+              Todas as páginas, revisões e pins criados por este usuário serão{" "}
+              <strong>preservados</strong>. A conta e o e-mail serão liberados
+              para um novo cadastro.
+            </div>
+
+            {deleteUserError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
+                {deleteUserError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => setPendingDeleteUser(null)}
+                className="rounded-lg border px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingUser}
+                onClick={() => void handleConfirmDeleteUser()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingUser ? "Excluindo..." : "Confirmar exclusão"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

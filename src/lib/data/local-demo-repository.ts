@@ -921,6 +921,35 @@ export const demoActions = {
     return nextState;
   },
 
+  deleteUser(state: LocalStoreState, userId: string): LocalStoreState {
+    const actor = getCurrentUser(state);
+    if (!canAssignRoles(actor)) {
+      throw new Error("Apenas Administradores podem excluir usuários.");
+    }
+    if (actor!.id === userId) {
+      throw new Error("Você não pode excluir a própria conta.");
+    }
+    const target = state.profiles.find((p) => p.id === userId);
+    if (!target) {
+      throw new Error("Usuário não encontrado.");
+    }
+    const nextState: LocalStoreState = {
+      ...state,
+      profiles: state.profiles.filter((p) => p.id !== userId),
+      spoilerAccess: state.spoilerAccess.filter((s) => s.user_id !== userId),
+      auditLogs: appendAudit(
+        state,
+        actor!.id,
+        "user.deleted",
+        "user",
+        userId,
+        { display_name: target.display_name, email: target.email }
+      ),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
   updateSettings(
     state: LocalStoreState,
     partial: Partial<Pick<WikiSettings, "world_name" | "description" | "logo_url" | "theme">>

@@ -861,6 +861,37 @@ export const supabaseRepository = {
     );
   },
 
+  async deleteUser(
+    actorId: string,
+    userId: string,
+    metadata?: { display_name?: string; email?: string }
+  ) {
+    if (actorId === userId) {
+      throw new Error("Você não pode excluir a própria conta.");
+    }
+    const supabase = createClient();
+    const { error } = await supabase.rpc("admin_delete_user", {
+      target_user_id: userId,
+    });
+    if (error) {
+      const msg = error.message || "";
+      if (
+        msg.toLowerCase().includes("admin_delete_user") &&
+        (msg.toLowerCase().includes("could not find") ||
+          msg.toLowerCase().includes("does not exist"))
+      ) {
+        throw new Error(
+          "A função admin_delete_user ainda não foi criada no Supabase. Execute supabase/migrations/004_admin_delete_user.sql no SQL Editor do Supabase."
+        );
+      }
+      throw new Error(msg || "Falha ao excluir usuário.");
+    }
+    await logAudit(actorId, "user.deleted", "user", userId, {
+      display_name: metadata?.display_name ?? null,
+      email: metadata?.email ?? null,
+    });
+  },
+
   async updateSettings(
     actorId: string,
     partial: Partial<Pick<WikiSettings, "world_name" | "description" | "logo_url" | "theme">>
