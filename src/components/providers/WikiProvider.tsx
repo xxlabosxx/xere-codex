@@ -21,6 +21,9 @@ import type {
   PageRevision,
   PageSpoilerAccess,
   PinInput,
+  ProfileUpdateInput,
+  ProfileWallPost,
+  RevisionSummaryMeta,
   UserProfile,
   UserRole,
   UserStatus,
@@ -95,7 +98,7 @@ export interface WikiContextValue {
   // Maps & Pins
   uploadImageAsset: (
     file: File,
-    folder: "maps" | "covers" | "articles"
+    folder: "maps" | "covers" | "articles" | "avatars" | "banners"
   ) => Promise<{ url: string; width: number; height: number; sizeBytes: number }>;
   uploadPrimaryMap: (payload: {
     name: string;
@@ -129,6 +132,13 @@ export interface WikiContextValue {
   createCategory: (input: CategoryInput) => Promise<WikiCategory>;
   updateCategory: (categoryId: string, input: CategoryInput) => Promise<WikiCategory>;
   deleteCategory: (categoryId: string) => Promise<void>;
+  // Member Profiles & Wall
+  updateMyProfile: (input: ProfileUpdateInput) => Promise<void>;
+  loadUserRevisionSummaries: (userId: string) => Promise<RevisionSummaryMeta[]>;
+  loadProfileWallPosts: (profileId: string) => Promise<ProfileWallPost[]>;
+  addProfileWallPost: (profileId: string, content: string) => Promise<ProfileWallPost>;
+  editProfileWallPost: (postId: string, content: string) => Promise<ProfileWallPost>;
+  removeProfileWallPost: (postId: string, profileId: string) => Promise<void>;
 }
 
 const DEFAULT_SETTINGS: WikiSettings = {
@@ -750,10 +760,30 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const uploadImageAsset = useCallback(
-    async (file: File, folder: "maps" | "covers" | "articles") => {
+    async (
+      file: File,
+      folder: "maps" | "covers" | "articles" | "avatars" | "banners"
+    ) => {
+      const maxWidth =
+        folder === "maps"
+          ? 3000
+          : folder === "banners"
+            ? 1600
+            : folder === "covers"
+              ? 1200
+              : folder === "articles"
+                ? 1000
+                : 512;
+      const quality =
+        folder === "maps" || folder === "avatars"
+          ? 0.85
+          : folder === "articles"
+            ? 0.78
+            : 0.82;
+
       const optimized = await optimizeImageForStorage(file, {
-        maxWidth: folder === "maps" ? 3000 : folder === "articles" ? 1000 : 1200,
-        quality: folder === "maps" ? 0.85 : folder === "articles" ? 0.78 : 0.82,
+        maxWidth,
+        quality,
       });
 
       if (!supabaseEnabled) {
@@ -770,7 +800,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
         folder,
         optimized.mimeType
       );
-      if (folder === "covers" || folder === "articles") {
+      if (folder !== "maps") {
         const supabase = createClient();
         const { data } = await supabase.storage
           .from("wiki-assets")
@@ -1083,6 +1113,101 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const updateMyProfile = useCallback(
+    async (input: ProfileUpdateInput) => {
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      if (!supabaseEnabled) {
+        const next = demoActions.updateUserProfile(demoState, currentUser.id, input);
+        setDemoState(next);
+        return;
+      }
+      await supabaseRepository.updateUserProfile(currentUser.id, currentUser.id, input);
+      setSbData((prev) => {
+        const applyPatch = (u: UserProfile): UserProfile =>
+          u.id !== currentUser.id
+            ? u
+            : {
+                ...u,
+                display_name: input.display_name?.trim() || u.display_name,
+                avatar_url:
+                  input.avatar_url !== undefined ? input.avatar_url : u.avatar_url,
+                profile_data:
+                  input.profile_data !== undefined
+                    ? input.profile_data
+                    : u.profile_data,
+              };
+        const nextSnapshot: WorkspaceStateSnapshot = {
+          ...prev,
+          currentUser: prev.currentUser ? applyPatch(prev.currentUser) : null,
+          profiles: prev.profiles.map(applyPatch),
+        };
+        saveWorkspaceCache(nextSnapshot);
+        return nextSnapshot;
+      });
+      await refresh(true);
+    },
+    [currentUser, demoState, refresh, supabaseEnabled]
+  );
+
+  const loadUserRevisionSummaries = useCallback(
+    async (userId: string) => {
+      if (!supabaseEnabled) {
+        return demoActions.getUserRevisionSummaries(demoState, userId);
+      }
+      return supabaseRepository.fetchUserRevisionSummaries(userId);
+    },
+    [demoState, supabaseEnabled]
+  );
+
+  const loadProfileWallPosts = useCallback(
+    async (profileId: string) => {
+      if (!supabaseEnabled) {
+        return demoActions.getProfileWallPosts(demoState, profileId);
+      }
+      return supabaseRepository.fetchProfileWallPosts(profileId);
+    },
+    [demoState, supabaseEnabled]
+  );
+
+  const addProfileWallPost = useCallback(
+    async (profileId: string, content: string) => {
+      if (!supabaseEnabled) {
+        const res = demoActions.createProfileWallPost(demoState, profileId, content);
+        setDemoState(res.state);
+        return res.post;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      return supabaseRepository.createProfileWallPost(currentUser.id, profileId, content);
+    },
+    [currentUser, demoState, supabaseEnabled]
+  );
+
+  const editProfileWallPost = useCallback(
+    async (postId: string, content: string) => {
+      if (!supabaseEnabled) {
+        const res = demoActions.updateProfileWallPost(demoState, postId, content);
+        setDemoState(res.state);
+        return res.post;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      return supabaseRepository.updateProfileWallPost(currentUser.id, postId, content);
+    },
+    [currentUser, demoState, supabaseEnabled]
+  );
+
+  const removeProfileWallPost = useCallback(
+    async (postId: string, profileId: string) => {
+      if (!supabaseEnabled) {
+        const next = demoActions.deleteProfileWallPost(demoState, postId, profileId);
+        setDemoState(next);
+        return;
+      }
+      if (!currentUser) throw new Error("Usuário não autenticado.");
+      await supabaseRepository.deleteProfileWallPost(currentUser.id, postId, profileId);
+    },
+    [currentUser, demoState, supabaseEnabled]
+  );
+
   const value: WikiContextValue = {
     mode,
     loading,
@@ -1139,6 +1264,12 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     createCategory,
     updateCategory,
     deleteCategory,
+    updateMyProfile,
+    loadUserRevisionSummaries,
+    loadProfileWallPosts,
+    addProfileWallPost,
+    editProfileWallPost,
+    removeProfileWallPost,
   };
 
   return <WikiContext.Provider value={value}>{children}</WikiContext.Provider>;

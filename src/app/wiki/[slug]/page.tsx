@@ -318,13 +318,31 @@ export default function WikiArticlePage({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
               <span>
                 Criado por{" "}
-                <strong>{creator?.display_name ?? "Membro"}</strong> em{" "}
-                {formatDateTime(page.created_at)}
+                {creator ? (
+                  <Link
+                    href={`/profile/${creator.id}`}
+                    className="font-semibold text-amber-400 hover:underline"
+                  >
+                    {creator.display_name}
+                  </Link>
+                ) : (
+                  <strong>Membro</strong>
+                )}{" "}
+                em {formatDateTime(page.created_at)}
               </span>
               <span>
                 Última edição por{" "}
-                <strong>{updater?.display_name ?? "Membro"}</strong> em{" "}
-                {formatDateTime(page.updated_at)}
+                {updater ? (
+                  <Link
+                    href={`/profile/${updater.id}`}
+                    className="font-semibold text-amber-400 hover:underline"
+                  >
+                    {updater.display_name}
+                  </Link>
+                ) : (
+                  <strong>Membro</strong>
+                )}{" "}
+                em {formatDateTime(page.updated_at)}
               </span>
             </div>
           </section>

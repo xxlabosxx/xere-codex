@@ -96,6 +96,87 @@ body {
   animation: codexdle-flip 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+/* Animações das molduras procedurais estilo Discord */
+@keyframes profile-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes profile-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes profile-pulse-glow {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes profile-shimmer {
+  0% {
+    filter: hue-rotate(0deg) brightness(1);
+  }
+  50% {
+    filter: hue-rotate(180deg) brightness(1.12);
+  }
+  100% {
+    filter: hue-rotate(360deg) brightness(1);
+  }
+}
+
+.profile-frame-spin {
+  animation: profile-spin-slow 18s linear infinite;
+}
+
+.profile-frame-spin-fast {
+  animation: profile-spin-slow 7s linear infinite;
+}
+
+.profile-frame-spin-reverse {
+  animation: profile-spin-reverse 22s linear infinite;
+}
+
+.profile-frame-pulse {
+  animation: profile-pulse-glow 3.2s ease-in-out infinite;
+}
+
+.profile-frame-shimmer {
+  animation: profile-shimmer 8s linear infinite;
+}
+
+/* Tema escopado para bio rica de perfis (garante contraste em Dark e Light) */
+.profile-themed-prose .wiki-prose a {
+  color: var(--profile-accent-text, var(--accent-bright));
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--profile-accent, var(--accent)) 45%,
+    transparent
+  );
+}
+
+.profile-themed-prose .wiki-prose a:hover {
+  opacity: 0.86;
+}
+
+.profile-themed-prose .wiki-prose blockquote {
+  border-color: var(--profile-accent, var(--accent));
+}
+
 /* Estilo enciclopédico para conteúdo Markdown da Wiki */
 .wiki-prose {
   color: var(--text-primary);

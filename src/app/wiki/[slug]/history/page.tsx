@@ -106,10 +106,18 @@ export default function PageHistoryPage({
               const author = rev.author_id ? profilesById.get(rev.author_id) : null;
               const isSelected = selectedRev?.id === rev.id;
               return (
-                <button
+                <div
                   key={rev.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedRev(rev)}
-                  className={`w-full rounded-lg border p-3 text-left transition ${
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedRev(rev);
+                    }
+                  }}
+                  className={`w-full cursor-pointer rounded-lg border p-3 text-left transition ${
                     isSelected
                       ? "border-amber-500 bg-[var(--accent-soft)]"
                       : "border-transparent hover:bg-[var(--bg-hover)]"
@@ -124,14 +132,25 @@ export default function PageHistoryPage({
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                    Autor: {author?.display_name ?? "Membro"}
+                    Autor:{" "}
+                    {author ? (
+                      <Link
+                        href={`/profile/${author.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-semibold text-amber-400 hover:underline"
+                      >
+                        {author.display_name}
+                      </Link>
+                    ) : (
+                      "Membro"
+                    )}
                   </div>
                   {rev.change_note && (
                     <div className="mt-1 text-[11px] italic text-[var(--text-muted)]">
                       &ldquo;{rev.change_note}&rdquo;
                     </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

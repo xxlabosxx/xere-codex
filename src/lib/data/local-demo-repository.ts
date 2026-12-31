@@ -8,6 +8,9 @@ import type {
   PageLink,
   PageRevision,
   PinInput,
+  ProfileUpdateInput,
+  ProfileWallPost,
+  RevisionSummaryMeta,
   UserProfile,
   UserRole,
   UserStatus,
@@ -1121,6 +1124,148 @@ export const demoActions = {
         category_id: categoryId,
         reassigned_to_uncategorized: reassignedCount,
       }),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  updateUserProfile(
+    state: LocalStoreState,
+    targetUserId: string,
+    input: ProfileUpdateInput
+  ): LocalStoreState {
+    const actor = getCurrentUser(state);
+    if (!actor || !isActiveUser(actor)) {
+      throw new Error("Apenas membros ativos podem editar perfis.");
+    }
+    if (actor.id !== targetUserId && !canAssignRoles(actor)) {
+      throw new Error("Sem permissão para editar o perfil de outro membro.");
+    }
+    const nextProfiles = state.profiles.map((p) => {
+      if (p.id !== targetUserId) return p;
+      return {
+        ...p,
+        display_name: input.display_name?.trim() || p.display_name,
+        avatar_url: input.avatar_url !== undefined ? input.avatar_url : p.avatar_url,
+        profile_data:
+          input.profile_data !== undefined ? input.profile_data : p.profile_data,
+      };
+    });
+    const nextState: LocalStoreState = {
+      ...state,
+      profiles: nextProfiles,
+      auditLogs: appendAudit(state, actor.id, "user.profile_updated", "user", targetUserId, {}),
+    };
+    saveDemoStore(nextState);
+    return nextState;
+  },
+
+  getUserRevisionSummaries(
+    state: LocalStoreState,
+    userId: string
+  ): RevisionSummaryMeta[] {
+    return state.revisions
+      .filter((r) => r.author_id === userId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((r) => ({
+        id: r.id,
+        page_id: r.page_id,
+        version_number: r.version_number,
+        title: r.title,
+        change_note: r.change_note,
+        author_id: r.author_id,
+        created_at: r.created_at,
+      }));
+  },
+
+  getProfileWallPosts(
+    state: LocalStoreState,
+    profileId: string
+  ): ProfileWallPost[] {
+    return (state.wallPosts ?? [])
+      .filter((p) => p.profile_id === profileId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  },
+
+  createProfileWallPost(
+    state: LocalStoreState,
+    profileId: string,
+    content: string
+  ): { state: LocalStoreState; post: ProfileWallPost } {
+    const actor = getCurrentUser(state);
+    if (!actor || !isActiveUser(actor)) {
+      throw new Error("Apenas membros ativos podem escrever no mural.");
+    }
+    const trimmed = content.trim();
+    if (!trimmed) throw new Error("Escreva uma mensagem antes de enviar.");
+    const now = new Date().toISOString();
+    const post: ProfileWallPost = {
+      id: newId("wall"),
+      profile_id: profileId,
+      author_id: actor.id,
+      content: trimmed.slice(0, 1000),
+      created_at: now,
+      updated_at: now,
+    };
+    const nextState: LocalStoreState = {
+      ...state,
+      wallPosts: [post, ...(state.wallPosts ?? [])],
+      auditLogs: appendAudit(state, actor.id, "profile.wall_posted", "user", profileId, {}),
+    };
+    saveDemoStore(nextState);
+    return { state: nextState, post };
+  },
+
+  updateProfileWallPost(
+    state: LocalStoreState,
+    postId: string,
+    content: string
+  ): { state: LocalStoreState; post: ProfileWallPost } {
+    const actor = getCurrentUser(state);
+    if (!actor || !isActiveUser(actor)) {
+      throw new Error("Sem permissão para editar este recado.");
+    }
+    const trimmed = content.trim();
+    if (!trimmed) throw new Error("A mensagem não pode ficar vazia.");
+    const list = state.wallPosts ?? [];
+    const target = list.find((p) => p.id === postId);
+    if (!target) throw new Error("Recado não encontrado.");
+    if (target.author_id !== actor.id) {
+      throw new Error("Apenas o autor pode editar este recado.");
+    }
+    const updated: ProfileWallPost = {
+      ...target,
+      content: trimmed.slice(0, 1000),
+      updated_at: new Date().toISOString(),
+    };
+    const nextState: LocalStoreState = {
+      ...state,
+      wallPosts: list.map((p) => (p.id === postId ? updated : p)),
+    };
+    saveDemoStore(nextState);
+    return { state: nextState, post: updated };
+  },
+
+  deleteProfileWallPost(
+    state: LocalStoreState,
+    postId: string,
+    profileId: string
+  ): LocalStoreState {
+    const actor = getCurrentUser(state);
+    if (!actor || !isActiveUser(actor)) {
+      throw new Error("Sem permissão para excluir recados.");
+    }
+    const list = state.wallPosts ?? [];
+    const target = list.find((p) => p.id === postId);
+    if (!target) return state;
+    const isStaff = actor.role === "admin" || actor.role === "gm";
+    if (target.author_id !== actor.id && target.profile_id !== actor.id && !isStaff) {
+      throw new Error("Sem permissão para excluir este recado.");
+    }
+    const nextState: LocalStoreState = {
+      ...state,
+      wallPosts: list.filter((p) => p.id !== postId),
+      auditLogs: appendAudit(state, actor.id, "profile.wall_deleted", "user", profileId, {}),
     };
     saveDemoStore(nextState);
     return nextState;

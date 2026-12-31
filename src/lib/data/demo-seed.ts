@@ -4,6 +4,7 @@ import type {
   PageLink,
   PageRevision,
   PageSpoilerAccess,
+  ProfileWallPost,
   UserProfile,
   WikiCategory,
   WikiMap,
@@ -24,6 +25,7 @@ export interface LocalStoreState {
   maps: WikiMap[];
   pins: MapPin[];
   auditLogs: AuditLog[];
+  wallPosts?: ProfileWallPost[];
 }
 
 const DEMO_MAP_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000">
@@ -80,6 +82,16 @@ export function createDemoSeed(): LocalStoreState {
       approved_by: null,
       approved_at: now,
       created_at: now,
+      profile_data: {
+        avatar_frame: "celestial_gold",
+        theme_colors: {
+          accentHex: "#f59e0b",
+        },
+        quote_text: "Toda boa mesa começa com uma fogueira e um mapa inacabado em [[Valdris]].",
+        quote_author: "Mestre Fundador",
+        bio_md: "Guardando as crônicas, one-shots e segredos de **X'ere**. Confira nossa capital em [[Valdris]] e as expedições às [[Ruínas de Kar-Vesh]].",
+        favorite_page_ids: ["page-valdris"],
+      },
     },
     {
       id: "demo-gm",
@@ -91,6 +103,14 @@ export function createDemoSeed(): LocalStoreState {
       approved_by: "demo-admin",
       approved_at: now,
       created_at: now,
+      profile_data: {
+        avatar_frame: "arcane_runes",
+        theme_colors: {
+          accentHex: "#38bdf8",
+        },
+        quote_text: "Os dados nunca esquecem uma rolagem natural 1.",
+        bio_md: "Co-mestrando arcos paralelos e one-shots experimentais.",
+      },
     },
     {
       id: "demo-player",
@@ -102,6 +122,13 @@ export function createDemoSeed(): LocalStoreState {
       approved_by: "demo-admin",
       approved_at: now,
       created_at: now,
+      profile_data: {
+        avatar_frame: "dragon_fire",
+        theme_colors: {
+          accentHex: "#a855f7",
+        },
+        favorite_page_ids: ["page-bussola"],
+      },
     },
     {
       id: "demo-pending",
@@ -693,6 +720,25 @@ Fica a meio dia de viagem de [[Valdris]]. [[Sera Sombravento]] usava suas trilha
     },
   ];
 
+  const wallPosts: ProfileWallPost[] = [
+    {
+      id: "wall-1",
+      profile_id: "demo-admin",
+      author_id: "demo-gm",
+      content: "Excelente sessão em [[Valdris]]! A reviravolta na doca pegou todo mundo.",
+      created_at: "2026-12-05T21:30:00.000Z",
+      updated_at: "2026-12-05T21:30:00.000Z",
+    },
+    {
+      id: "wall-2",
+      profile_id: "demo-admin",
+      author_id: "demo-player",
+      content: "Assinatura obrigatória de quem já perdeu um personagem nas [[Ruínas de Kar-Vesh]].",
+      created_at: "2026-12-06T12:00:00.000Z",
+      updated_at: "2026-12-06T12:00:00.000Z",
+    },
+  ];
+
   return {
     settings: {
       id: 1,
@@ -714,5 +760,6 @@ Fica a meio dia de viagem de [[Valdris]]. [[Sera Sombravento]] usava suas trilha
     maps,
     pins,
     auditLogs,
+    wallPosts,
   };
 }

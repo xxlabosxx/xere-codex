@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { ObsidianImportPanel } from "@/components/admin/ObsidianImportPanel";
+import { AvatarWithFrame } from "@/components/profile/AvatarWithFrame";
 import { useWiki } from "@/components/providers/WikiProvider";
 import type { AuditEntityType, UserProfile, UserRole } from "@/lib/data/types";
 import {
@@ -512,16 +513,33 @@ function AdminContent() {
                     borderColor: "var(--border-subtle)",
                   }}
                 >
-                  <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                      <span>{user.display_name}</span>
-                      {user.status === "revoked" && (
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-400">
-                          Revogado
-                        </span>
-                      )}
+                  <div className="flex items-center gap-3">
+                    <Link href={`/profile/${user.id}`} className="shrink-0">
+                      <AvatarWithFrame
+                        src={user.avatar_url}
+                        name={user.display_name}
+                        frame={user.profile_data?.avatar_frame ?? "none"}
+                        frameUseAccent={user.profile_data?.frame_use_accent}
+                        accentColor={user.profile_data?.theme_colors?.accentHex}
+                        size="sm"
+                      />
+                    </Link>
+                    <div>
+                      <div className="flex items-center gap-2 text-sm font-semibold">
+                        <Link
+                          href={`/profile/${user.id}`}
+                          className="hover:text-amber-400 hover:underline"
+                        >
+                          {user.display_name}
+                        </Link>
+                        {user.status === "revoked" && (
+                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-400">
+                            Revogado
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[var(--text-muted)]">{user.email}</div>
                     </div>
-                    <div className="text-[var(--text-muted)]">{user.email}</div>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -672,7 +690,16 @@ function AdminContent() {
                         {formatDateTime(log.created_at)}
                       </td>
                       <td className="px-4 py-2.5 font-medium">
-                        {actor?.display_name ?? "Sistema"}
+                        {actor ? (
+                          <Link
+                            href={`/profile/${actor.id}`}
+                            className="hover:text-amber-400 hover:underline"
+                          >
+                            {actor.display_name}
+                          </Link>
+                        ) : (
+                          "Sistema"
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <span className="rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-400">

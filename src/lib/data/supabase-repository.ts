@@ -11,7 +11,11 @@ import type {
   PageRevision,
   PageSpoilerAccess,
   PinInput,
+  ProfileUpdateInput,
+  ProfileWallPost,
+  RevisionSummaryMeta,
   UserProfile,
+  UserProfileData,
   UserRole,
   UserStatus,
   WikiCategory,
@@ -108,6 +112,11 @@ async function resolveUniqueSlug(baseTitle: string, excludeId?: string): Promise
 }
 
 const SYSTEM_CATEGORIES_SLUG = "__wiki_categories_config__";
+const SYSTEM_PROFILES_STORE_SLUG = "__wiki_profiles_store__";
+const SYSTEM_CONFIG_SLUGS = new Set([
+  SYSTEM_CATEGORIES_SLUG,
+  SYSTEM_PROFILES_STORE_SLUG,
+]);
 const LEGACY_SQL_CATEGORIES = new Set([
   "location",
   "character",
@@ -219,6 +228,99 @@ async function saveCategoriesFallbackRow(
   }
 }
 
+interface ProfilesFallbackStore {
+  profilesData: Record<string, UserProfileData>;
+  wallPosts: ProfileWallPost[];
+}
+
+function parseProfilesFallbackStore(storePage?: WikiPage): ProfilesFallbackStore {
+  if (!storePage?.content_md) return { profilesData: {}, wallPosts: [] };
+  try {
+    const parsed = JSON.parse(storePage.content_md) as Partial<ProfilesFallbackStore>;
+    return {
+      profilesData:
+        parsed.profilesData && typeof parsed.profilesData === "object"
+          ? parsed.profilesData
+          : {},
+      wallPosts: Array.isArray(parsed.wallPosts) ? parsed.wallPosts : [],
+    };
+  } catch {
+    return { profilesData: {}, wallPosts: [] };
+  }
+}
+
+async function readProfilesFallbackStoreFromDb(): Promise<ProfilesFallbackStore> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("pages")
+    .select("content_md")
+    .eq("slug", SYSTEM_PROFILES_STORE_SLUG)
+    .maybeSingle();
+  if (!data?.content_md) return { profilesData: {}, wallPosts: [] };
+  try {
+    const parsed = JSON.parse(String(data.content_md)) as Partial<ProfilesFallbackStore>;
+    return {
+      profilesData:
+        parsed.profilesData && typeof parsed.profilesData === "object"
+          ? parsed.profilesData
+          : {},
+      wallPosts: Array.isArray(parsed.wallPosts) ? parsed.wallPosts : [],
+    };
+  } catch {
+    return { profilesData: {}, wallPosts: [] };
+  }
+}
+
+async function writeProfilesFallbackStoreToDb(
+  actorId: string,
+  store: ProfilesFallbackStore
+): Promise<void> {
+  const supabase = createClient();
+  const payloadJson = JSON.stringify(store);
+  const { data: existing } = await supabase
+    .from("pages")
+    .select("id")
+    .eq("slug", SYSTEM_PROFILES_STORE_SLUG)
+    .maybeSingle();
+
+  if (existing?.id) {
+    const { error } = await supabase
+      .from("pages")
+      .update({
+        content_md: payloadJson,
+        updated_by: actorId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from("pages").insert({
+      id: crypto.randomUUID(),
+      slug: SYSTEM_PROFILES_STORE_SLUG,
+      title: "__system_profiles__",
+      folder_path: "/",
+      category: "other",
+      content_md: payloadJson,
+      summary: "",
+      infobox_data: {},
+      tags: [],
+      is_spoiler: false,
+      created_by: actorId,
+      updated_by: actorId,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
+function isMissingColumnOrTableError(message: string | undefined): boolean {
+  const m = (message ?? "").toLowerCase();
+  return (
+    m.includes("does not exist") ||
+    m.includes("could not find") ||
+    m.includes("schema cache")
+  );
+}
+
 function parseFallbackCategories(configPage?: WikiPage): WikiCategory[] | null {
   if (!configPage?.content_md) return null;
   try {
@@ -324,10 +426,29 @@ export const supabaseRepository = {
 
     const rawPages = (pagesRes.data ?? []) as WikiPage[];
     const systemConfigPage = rawPages.find((p) => p.slug === SYSTEM_CATEGORIES_SLUG);
+    const profilesStorePage = rawPages.find((p) => p.slug === SYSTEM_PROFILES_STORE_SLUG);
+    const profilesFallback = parseProfilesFallbackStore(profilesStorePage);
     const allPages = rawPages
-      .filter((p) => p.slug !== SYSTEM_CATEGORIES_SLUG)
+      .filter((p) => !SYSTEM_CONFIG_SLUGS.has(p.slug))
       .map(normalizePageFromDb);
     const allPins = (pinsRes.data ?? []) as MapPin[];
+
+    const mergedProfiles = ((profilesRes.data ?? []) as UserProfile[]).map((p) => {
+      const dbData =
+        p.profile_data && typeof p.profile_data === "object" ? p.profile_data : undefined;
+      const fbData = profilesFallback.profilesData[p.id];
+      const mergedData: UserProfileData =
+        dbData && Object.keys(dbData).length > 0 ? dbData : fbData ?? {};
+      return { ...p, profile_data: mergedData };
+    });
+    const mergedCurrentProfile =
+      mergedProfiles.find((p) => p.id === profile.id) ?? {
+        ...profile,
+        profile_data:
+          profile.profile_data && Object.keys(profile.profile_data).length > 0
+            ? profile.profile_data
+            : profilesFallback.profilesData[profile.id] ?? {},
+      };
 
     let categories: WikiCategory[];
     if (!categoriesRes.error && Array.isArray(categoriesRes.data)) {
@@ -352,10 +473,10 @@ export const supabaseRepository = {
     );
 
     return {
-      currentUser: profile,
+      currentUser: mergedCurrentProfile,
       settings: (settingsRes.data as WikiSettings | null) ?? null,
       categories,
-      profiles: (profilesRes.data ?? []) as UserProfile[],
+      profiles: mergedProfiles,
       pages: allPages.filter((p) => p.deleted_at === null),
       deletedPages: isStaffUser ? allPages.filter((p) => p.deleted_at !== null) : [],
       links: (linksRes.data ?? []) as PageLink[],
@@ -689,7 +810,7 @@ export const supabaseRepository = {
 
   async uploadAsset(
     blob: Blob,
-    folder: "maps" | "covers" | "articles",
+    folder: "maps" | "covers" | "articles" | "avatars" | "banners",
     mimeType = "image/webp"
   ): Promise<string> {
     const supabase = createClient();
@@ -1100,5 +1221,198 @@ export const supabaseRepository = {
       label: target?.label ?? categoryId,
       reassigned_to_uncategorized: affectedPages.length,
     });
+  },
+
+  async updateUserProfile(
+    actorId: string,
+    targetUserId: string,
+    input: ProfileUpdateInput
+  ): Promise<UserProfileData | undefined> {
+    const supabase = createClient();
+    const baseUpdate: Record<string, unknown> = {};
+    if (typeof input.display_name === "string" && input.display_name.trim()) {
+      baseUpdate.display_name = input.display_name.trim();
+    }
+    if (input.avatar_url !== undefined) {
+      baseUpdate.avatar_url = input.avatar_url ? input.avatar_url.trim() : null;
+    }
+
+    const fullUpdate: Record<string, unknown> = { ...baseUpdate };
+    if (input.profile_data !== undefined) {
+      fullUpdate.profile_data = input.profile_data;
+    }
+
+    const { error } = await supabase
+      .from("profiles")
+      .update(fullUpdate)
+      .eq("id", targetUserId);
+
+    if (error) {
+      if (
+        input.profile_data !== undefined &&
+        isMissingColumnOrTableError(error.message)
+      ) {
+        if (Object.keys(baseUpdate).length > 0) {
+          const { error: baseErr } = await supabase
+            .from("profiles")
+            .update(baseUpdate)
+            .eq("id", targetUserId);
+          if (baseErr) throw new Error(baseErr.message);
+        }
+        const store = await readProfilesFallbackStoreFromDb();
+        store.profilesData[targetUserId] = input.profile_data;
+        await writeProfilesFallbackStoreToDb(actorId, store);
+      } else {
+        throw new Error(error.message || "Falha ao atualizar perfil.");
+      }
+    }
+
+    await logAudit(actorId, "user.profile_updated", "user", targetUserId, {
+      display_name: baseUpdate.display_name ?? undefined,
+    });
+    return input.profile_data;
+  },
+
+  async fetchUserRevisionSummaries(
+    userId: string
+  ): Promise<RevisionSummaryMeta[]> {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("page_revisions")
+      .select("id, page_id, version_number, title, change_note, author_id, created_at")
+      .eq("author_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    if (error) return [];
+    return (data ?? []) as RevisionSummaryMeta[];
+  },
+
+  async fetchProfileWallPosts(profileId: string): Promise<ProfileWallPost[]> {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("profile_wall_posts")
+      .select("*")
+      .eq("profile_id", profileId)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      if (isMissingColumnOrTableError(error.message)) {
+        const store = await readProfilesFallbackStoreFromDb();
+        return store.wallPosts
+          .filter((post) => post.profile_id === profileId)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      }
+      throw new Error(error.message);
+    }
+    return (data ?? []) as ProfileWallPost[];
+  },
+
+  async createProfileWallPost(
+    actorId: string,
+    profileId: string,
+    content: string
+  ): Promise<ProfileWallPost> {
+    const trimmed = content.trim();
+    if (!trimmed) throw new Error("Escreva uma mensagem antes de enviar.");
+    if (trimmed.length > 1000) {
+      throw new Error("A mensagem pode ter no máximo 1000 caracteres.");
+    }
+
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("profile_wall_posts")
+      .insert({
+        profile_id: profileId,
+        author_id: actorId,
+        content: trimmed,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      if (isMissingColumnOrTableError(error.message)) {
+        const now = new Date().toISOString();
+        const post: ProfileWallPost = {
+          id: crypto.randomUUID(),
+          profile_id: profileId,
+          author_id: actorId,
+          content: trimmed,
+          created_at: now,
+          updated_at: now,
+        };
+        const store = await readProfilesFallbackStoreFromDb();
+        store.wallPosts = [post, ...store.wallPosts];
+        await writeProfilesFallbackStoreToDb(actorId, store);
+        await logAudit(actorId, "profile.wall_posted", "user", profileId, {});
+        return post;
+      }
+      throw new Error(error.message || "Falha ao publicar no mural.");
+    }
+
+    await logAudit(actorId, "profile.wall_posted", "user", profileId, {});
+    return data as ProfileWallPost;
+  },
+
+  async updateProfileWallPost(
+    actorId: string,
+    postId: string,
+    content: string
+  ): Promise<ProfileWallPost> {
+    const trimmed = content.trim();
+    if (!trimmed) throw new Error("A mensagem não pode ficar vazia.");
+    if (trimmed.length > 1000) {
+      throw new Error("A mensagem pode ter no máximo 1000 caracteres.");
+    }
+
+    const supabase = createClient();
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("profile_wall_posts")
+      .update({ content: trimmed, updated_at: now })
+      .eq("id", postId)
+      .select("*")
+      .single();
+
+    if (error) {
+      if (isMissingColumnOrTableError(error.message)) {
+        const store = await readProfilesFallbackStoreFromDb();
+        const idx = store.wallPosts.findIndex((p) => p.id === postId);
+        if (idx < 0) throw new Error("Recado não encontrado.");
+        const updated: ProfileWallPost = {
+          ...store.wallPosts[idx],
+          content: trimmed,
+          updated_at: now,
+        };
+        store.wallPosts[idx] = updated;
+        await writeProfilesFallbackStoreToDb(actorId, store);
+        return updated;
+      }
+      throw new Error(error.message || "Falha ao editar recado.");
+    }
+    return data as ProfileWallPost;
+  },
+
+  async deleteProfileWallPost(
+    actorId: string,
+    postId: string,
+    profileId: string
+  ): Promise<void> {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("profile_wall_posts")
+      .delete()
+      .eq("id", postId);
+
+    if (error) {
+      if (isMissingColumnOrTableError(error.message)) {
+        const store = await readProfilesFallbackStoreFromDb();
+        store.wallPosts = store.wallPosts.filter((p) => p.id !== postId);
+        await writeProfilesFallbackStoreToDb(actorId, store);
+        await logAudit(actorId, "profile.wall_deleted", "user", profileId, {});
+        return;
+      }
+      throw new Error(error.message || "Falha ao excluir recado.");
+    }
+    await logAudit(actorId, "profile.wall_deleted", "user", profileId, {});
   },
 };

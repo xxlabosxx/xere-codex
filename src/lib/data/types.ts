@@ -118,6 +118,44 @@ export interface WikiSettings {
   updated_at: string;
 }
 
+export type AvatarFrameId =
+  | "none"
+  | "arcane_runes"
+  | "dragon_fire"
+  | "celestial_gold"
+  | "void_abyss"
+  | "emerald_druid"
+  | "blood_moon"
+  | "frost_crystal"
+  | "steampunk_gears"
+  | "neon_prismatic"
+  | "royal_velvet"
+  | "lich_phylactery";
+
+export interface ProfileThemeColors {
+  accentHex?: string;
+  pageBgHex?: string;
+  cardBgHex?: string;
+  borderHex?: string;
+  quoteBgHex?: string;
+}
+
+export interface UserProfileData {
+  banner_url?: string | null;
+  banner_position_y?: number;
+  banner_dim?: number;
+  banner_blur?: number;
+  avatar_frame?: AvatarFrameId;
+  frame_use_accent?: boolean;
+  theme_colors?: ProfileThemeColors;
+  quote_text?: string;
+  quote_author?: string;
+  bio_md?: string;
+  character_page_ids?: string[];
+  favorite_page_ids?: string[];
+  featured_achievement_ids?: string[];
+}
+
 export interface UserProfile {
   id: string;
   email: string | null;
@@ -127,6 +165,32 @@ export interface UserProfile {
   status: UserStatus;
   approved_by: string | null;
   approved_at: string | null;
+  created_at: string;
+  profile_data?: UserProfileData;
+}
+
+export interface ProfileUpdateInput {
+  display_name?: string;
+  avatar_url?: string | null;
+  profile_data?: UserProfileData;
+}
+
+export interface ProfileWallPost {
+  id: string;
+  profile_id: string;
+  author_id: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RevisionSummaryMeta {
+  id: string;
+  page_id: string;
+  version_number: number;
+  title: string;
+  change_note: string | null;
+  author_id: string | null;
   created_at: string;
 }
 

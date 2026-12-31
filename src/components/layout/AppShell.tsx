@@ -34,8 +34,10 @@ import {
   Sun,
   Tag,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
+import { AvatarWithFrame } from "@/components/profile/AvatarWithFrame";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import {
@@ -1530,12 +1532,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="flex items-center justify-between gap-2 border-t p-3 text-xs sm:hidden"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <div className="min-w-0">
-            <div className="truncate font-semibold">{currentUser.display_name}</div>
-            <div className="text-[10px] uppercase tracking-wider text-amber-500">
-              {currentUser.role}
+          <Link
+            href={`/profile/${currentUser.id}`}
+            className="flex min-w-0 items-center gap-2 hover:opacity-85"
+          >
+            <AvatarWithFrame
+              src={currentUser.avatar_url}
+              name={currentUser.display_name}
+              frame={currentUser.profile_data?.avatar_frame ?? "none"}
+              frameUseAccent={currentUser.profile_data?.frame_use_accent}
+              accentColor={currentUser.profile_data?.theme_colors?.accentHex}
+              size="xs"
+            />
+            <div className="min-w-0">
+              <div className="truncate font-semibold">{currentUser.display_name}</div>
+              <div className="text-[10px] uppercase tracking-wider text-amber-500">
+                {currentUser.role}
+              </div>
             </div>
-          </div>
+          </Link>
           <button
             onClick={async () => {
               await signOut();
@@ -1684,6 +1699,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="hidden md:inline">Saúde</span>
           </Link>
 
+          <Link
+            href="/members"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              pathname.startsWith("/members") || pathname.startsWith("/profile")
+                ? "bg-[var(--accent-soft)] text-amber-500"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            }`}
+            title="Membros e Perfis"
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Membros</span>
+          </Link>
+
           {staff && (
             <Link
               href="/admin"
@@ -1717,14 +1745,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {currentUser && (
             <div className="hidden items-center gap-2 border-l pl-2 sm:flex" style={{ borderColor: "var(--border-subtle)" }}>
-              <div className="text-right leading-tight">
-                <div className="max-w-[120px] truncate text-xs font-medium">
-                  {currentUser.display_name}
+              <Link
+                href={`/profile/${currentUser.id}`}
+                title="Abrir meu perfil"
+                className="flex items-center gap-2 rounded-lg px-1.5 py-1 transition hover:bg-[var(--bg-hover)]"
+              >
+                <div className="text-right leading-tight">
+                  <div className="max-w-[120px] truncate text-xs font-medium">
+                    {currentUser.display_name}
+                  </div>
+                  <div className="text-[10px] uppercase tracking-wider text-amber-500">
+                    {currentUser.role}
+                  </div>
                 </div>
-                <div className="text-[10px] uppercase tracking-wider text-amber-500">
-                  {currentUser.role}
-                </div>
-              </div>
+                <AvatarWithFrame
+                  src={currentUser.avatar_url}
+                  name={currentUser.display_name}
+                  frame={currentUser.profile_data?.avatar_frame ?? "none"}
+                  frameUseAccent={currentUser.profile_data?.frame_use_accent}
+                  accentColor={currentUser.profile_data?.theme_colors?.accentHex}
+                  size="xs"
+                />
+              </Link>
               <button
                 onClick={async () => {
                   await signOut();
