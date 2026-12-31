@@ -83,6 +83,24 @@ interface PageEditorProps {
   existingPage?: WikiPage;
   initialTitle?: string;
   initialFolder?: string;
+  hasExplicitFolder?: boolean;
+}
+
+const SELECTED_FOLDER_STORAGE_KEY = "wiki_rpg_selected_folder_v1";
+
+const DEFAULT_NEW_PAGE_CONTENT_MD =
+  `## Visão Geral\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas ou digite \`/\` no início de uma linha para inserir tabelas, imagens, gráficos e blocos.\n\n## Detalhes\n- \n`;
+
+function readStoredSelectedFolder(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SELECTED_FOLDER_STORAGE_KEY);
+    if (!raw) return null;
+    const norm = normalizeFolderPath(raw);
+    return norm === "/" ? null : norm;
+  } catch {
+    return null;
+  }
 }
 
 interface EditorDraft {
@@ -135,6 +153,7 @@ export function PageEditor({
   existingPage,
   initialTitle = "",
   initialFolder = "/",
+  hasExplicitFolder = false,
 }: PageEditorProps) {
   const router = useRouter();
   const {
@@ -179,8 +198,7 @@ export function PageEditor({
       : []
   );
   const [contentMd, setContentMd] = useState(
-    existingPage?.content_md ??
-      `## Visão Geral\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas ou digite \`/\` no início de uma linha para inserir tabelas, imagens, gráficos e blocos.\n\n## Detalhes\n- \n`
+    existingPage?.content_md ?? DEFAULT_NEW_PAGE_CONTENT_MD
   );
   const [changeNote, setChangeNote] = useState("");
   const [viewMode, setViewMode] = useState<"edit" | "split" | "preview">("split");
@@ -209,48 +227,135 @@ export function PageEditor({
   );
 
   // Restaura rascunho salvo localmente no navegador (proteção contra F5)
+  // e sincroniza a pasta selecionada na barra lateral para novas páginas
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const selectedFromSidebar = !existingPage
+      ? hasExplicitFolder
+        ? normalizeFolderPath(initialFolder)
+        : readStoredSelectedFolder() ?? normalizeFolderPath(initialFolder)
+      : null;
+
+    if (selectedFromSidebar && selectedFromSidebar !== "/") {
+      setFolderPath(selectedFromSidebar);
+    }
+
     try {
       const raw = window.localStorage.getItem(draftKey);
       if (raw) {
         const draft = JSON.parse(raw) as Partial<EditorDraft>;
-        if (typeof draft.title === "string") setTitle(draft.title);
-        if (typeof draft.folderPath === "string") setFolderPath(draft.folderPath);
-        if (typeof draft.category === "string" && draft.category.trim()) {
-          setCategory(draft.category);
+        const hasRealDraftContent =
+          Boolean(existingPage) ||
+          Boolean(draft.title?.trim()) ||
+          Boolean(draft.category?.trim()) ||
+          Boolean(draft.summary?.trim()) ||
+          Boolean(draft.coverImageUrl?.trim()) ||
+          Boolean(draft.tagsRaw?.trim()) ||
+          Boolean(draft.isSpoiler) ||
+          (Array.isArray(draft.customFields) && draft.customFields.length > 0) ||
+          (Array.isArray(draft.galleryImages) && draft.galleryImages.length > 0) ||
+          (draft.infoboxData &&
+            Object.entries(draft.infoboxData).some(
+              ([k, v]) =>
+                k !== "custom_fields" &&
+                k !== "gallery_images" &&
+                typeof v === "string" &&
+                v.trim().length > 0
+            )) ||
+          (typeof draft.contentMd === "string" &&
+            draft.contentMd.trim() !== DEFAULT_NEW_PAGE_CONTENT_MD.trim());
+
+        if (hasRealDraftContent) {
+          if (typeof draft.title === "string") setTitle(draft.title);
+          // Só restaura a pasta do rascunho se nenhuma pasta foi selecionada explicitamente
+          if (
+            typeof draft.folderPath === "string" &&
+            (!selectedFromSidebar || selectedFromSidebar === "/")
+          ) {
+            setFolderPath(normalizeFolderPath(draft.folderPath));
+          }
+          if (typeof draft.category === "string" && draft.category.trim()) {
+            setCategory(draft.category);
+          }
+          if (typeof draft.summary === "string") setSummary(draft.summary);
+          if (typeof draft.coverImageUrl === "string") {
+            setCoverImageUrl(draft.coverImageUrl);
+          }
+          if (typeof draft.tagsRaw === "string") setTagsRaw(draft.tagsRaw);
+          if (typeof draft.isSpoiler === "boolean") setIsSpoiler(draft.isSpoiler);
+          if (draft.infoboxData && typeof draft.infoboxData === "object") {
+            setInfoboxData(draft.infoboxData);
+          }
+          if (Array.isArray(draft.customFields)) {
+            setCustomFields(draft.customFields);
+          }
+          if (Array.isArray(draft.galleryImages)) {
+            setGalleryImages(draft.galleryImages);
+          }
+          if (typeof draft.contentMd === "string") setContentMd(draft.contentMd);
+          if (typeof draft.changeNote === "string") setChangeNote(draft.changeNote);
+          setDraftRestored(true);
+        } else {
+          // Remove rascunho vazio/fantasma para não sobrescrever futuras criações
+          window.localStorage.removeItem(draftKey);
         }
-        if (typeof draft.summary === "string") setSummary(draft.summary);
-        if (typeof draft.coverImageUrl === "string") {
-          setCoverImageUrl(draft.coverImageUrl);
-        }
-        if (typeof draft.tagsRaw === "string") setTagsRaw(draft.tagsRaw);
-        if (typeof draft.isSpoiler === "boolean") setIsSpoiler(draft.isSpoiler);
-        if (draft.infoboxData && typeof draft.infoboxData === "object") {
-          setInfoboxData(draft.infoboxData);
-        }
-        if (Array.isArray(draft.customFields)) {
-          setCustomFields(draft.customFields);
-        }
-        if (Array.isArray(draft.galleryImages)) {
-          setGalleryImages(draft.galleryImages);
-        }
-        if (typeof draft.contentMd === "string") setContentMd(draft.contentMd);
-        if (typeof draft.changeNote === "string") setChangeNote(draft.changeNote);
-        setDraftRestored(true);
       }
     } catch {
       // Ignora rascunho corrompido
     } finally {
       setDraftHydrated(true);
     }
-  }, [draftKey]);
+  }, [draftKey, existingPage, hasExplicitFolder, initialFolder]);
+
+  // Atualiza a pasta em tempo real se o usuário selecionar outra pasta na barra lateral
+  // enquanto já estiver na tela de criar nova página
+  useEffect(() => {
+    if (existingPage || typeof window === "undefined") return;
+    const handleSelectedFolderEvent = (event: Event) => {
+      const customEvent = event as CustomEvent<{ folderPath?: string }>;
+      const nextFolder = customEvent.detail?.folderPath ?? "/";
+      setFolderPath(normalizeFolderPath(nextFolder));
+    };
+    window.addEventListener(
+      "wiki:selected-folder-changed",
+      handleSelectedFolderEvent
+    );
+    return () => {
+      window.removeEventListener(
+        "wiki:selected-folder-changed",
+        handleSelectedFolderEvent
+      );
+    };
+  }, [existingPage]);
 
   // Salva rascunho automaticamente no localStorage enquanto edita
   useEffect(() => {
     if (!draftHydrated || typeof window === "undefined") return;
+    const hasMeaningfulContent =
+      Boolean(existingPage) ||
+      Boolean(title.trim()) ||
+      Boolean(category.trim()) ||
+      Boolean(summary.trim()) ||
+      Boolean(coverImageUrl.trim()) ||
+      Boolean(tagsRaw.trim()) ||
+      Boolean(isSpoiler) ||
+      customFields.length > 0 ||
+      galleryImages.length > 0 ||
+      Object.entries(infoboxData).some(
+        ([k, v]) =>
+          k !== "custom_fields" &&
+          k !== "gallery_images" &&
+          typeof v === "string" &&
+          v.trim().length > 0
+      ) ||
+      contentMd.trim() !== DEFAULT_NEW_PAGE_CONTENT_MD.trim();
+
     const timer = window.setTimeout(() => {
       try {
+        if (!hasMeaningfulContent) {
+          window.localStorage.removeItem(draftKey);
+          return;
+        }
         const draft: EditorDraft = {
           title,
           folderPath,
@@ -276,6 +381,7 @@ export function PageEditor({
   }, [
     draftHydrated,
     draftKey,
+    existingPage,
     title,
     folderPath,
     category,
@@ -310,10 +416,7 @@ export function PageEditor({
         ? existingPage.infobox_data.gallery_images
         : []
     );
-    setContentMd(
-      existingPage?.content_md ??
-        `## Visão Geral\n\nEscreva aqui a história, personagens ou detalhes. Use \`[[Nome de Outra Página]]\` para conectar notas ou digite \`/\` no início de uma linha para inserir tabelas, imagens, gráficos e blocos.\n\n## Detalhes\n- \n`
-    );
+    setContentMd(existingPage?.content_md ?? DEFAULT_NEW_PAGE_CONTENT_MD);
     setChangeNote("");
     setDraftRestored(false);
   };
@@ -1000,7 +1103,7 @@ export function PageEditor({
 
         <div>
           <label className="mb-1 block text-xs font-semibold text-[var(--text-muted)]">
-            Pasta (estilo Obsidian)
+            Pasta
           </label>
           <SmartSuggestInput
             value={folderPath}

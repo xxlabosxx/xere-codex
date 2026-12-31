@@ -597,6 +597,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         : null;
     setSelectedFolderPath(next);
     saveSelectedFolder(next);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("wiki:selected-folder-changed", {
+          detail: { folderPath: next ?? "/" },
+        })
+      );
+    }
   };
 
   const collapsedFoldersSet = useMemo(
