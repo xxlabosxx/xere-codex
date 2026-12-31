@@ -56,7 +56,7 @@ export function canUploadMap(user: UserProfile | null): boolean {
 }
 
 export function canImportObsidian(user: UserProfile | null): boolean {
-  return isStaff(user);
+  return Boolean(user && user.status === "active" && user.role === "admin");
 }
 
 export function canApproveUsers(user: UserProfile | null): boolean {

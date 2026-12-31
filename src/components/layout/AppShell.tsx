@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Activity,
   AlertTriangle,
   BookOpen,
   ChevronDown,
@@ -33,7 +34,6 @@ import {
   Sun,
   Tag,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
@@ -1664,37 +1664,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="hidden sm:inline">Jogos</span>
           </Link>
 
-          {staff && (
-            <>
-              <Link
-                href="/import"
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  pathname.startsWith("/import")
-                    ? "bg-[var(--accent-soft)] text-amber-500"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Obsidian</span>
-              </Link>
+          <Link
+            href="/health"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              pathname.startsWith("/health")
+                ? "bg-[var(--accent-soft)] text-amber-500"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            }`}
+            title="Saúde da Wiki"
+          >
+            <Activity className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Saúde</span>
+          </Link>
 
-              <Link
-                href="/admin"
-                className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  pathname.startsWith("/admin")
-                    ? "bg-[var(--accent-soft)] text-amber-500"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <Settings className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Admin</span>
-                {pendingCount > 0 && (
-                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-black">
-                    {pendingCount}
-                  </span>
-                )}
-              </Link>
-            </>
+          {staff && (
+            <Link
+              href="/admin"
+              className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                pathname.startsWith("/admin")
+                  ? "bg-[var(--accent-soft)] text-amber-500"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Admin</span>
+              {pendingCount > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-black">
+                  {pendingCount}
+                </span>
+              )}
+            </Link>
           )}
 
           <button

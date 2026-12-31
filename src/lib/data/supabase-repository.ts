@@ -262,6 +262,7 @@ export const supabaseRepository = {
         pins: [] as MapPin[],
         deletedPins: [] as MapPin[],
         auditLogs: [] as AuditLog[],
+        auditLogsTotalCount: 0,
       };
     }
 
@@ -287,6 +288,7 @@ export const supabaseRepository = {
         pins: [] as MapPin[],
         deletedPins: [] as MapPin[],
         auditLogs: [] as AuditLog[],
+        auditLogsTotalCount: 0,
       };
     }
 
@@ -314,10 +316,10 @@ export const supabaseRepository = {
       isStaffUser
         ? supabase
             .from("audit_logs")
-            .select("*")
+            .select("*", { count: "exact" })
             .order("created_at", { ascending: false })
             .limit(150)
-        : Promise.resolve({ data: [] as AuditLog[] }),
+        : Promise.resolve({ data: [] as AuditLog[], count: 0 }),
     ]);
 
     const rawPages = (pagesRes.data ?? []) as WikiPage[];
@@ -362,6 +364,27 @@ export const supabaseRepository = {
       pins: allPins.filter((p) => p.deleted_at === null),
       deletedPins: isStaffUser ? allPins.filter((p) => p.deleted_at !== null) : [],
       auditLogs: (logsRes.data ?? []) as AuditLog[],
+      auditLogsTotalCount:
+        typeof logsRes.count === "number"
+          ? logsRes.count
+          : (logsRes.data ?? []).length,
+    };
+  },
+
+  async fetchMoreAuditLogs(
+    offset: number,
+    limit = 150
+  ): Promise<{ logs: AuditLog[]; totalCount: number }> {
+    const supabase = createClient();
+    const { data, count, error } = await supabase
+      .from("audit_logs")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+    if (error) throw new Error(error.message);
+    return {
+      logs: (data ?? []) as AuditLog[],
+      totalCount: typeof count === "number" ? count : offset + (data?.length ?? 0),
     };
   },
 

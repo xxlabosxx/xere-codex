@@ -1,11 +1,12 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  Activity,
   Check,
   Copy,
+  ExternalLink,
   Globe,
   History,
   Link as LinkIcon,
@@ -19,7 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { WikiHealthPanel } from "@/components/admin/WikiHealthPanel";
+import { ObsidianImportPanel } from "@/components/admin/ObsidianImportPanel";
 import { useWiki } from "@/components/providers/WikiProvider";
 import type { AuditEntityType, UserProfile, UserRole } from "@/lib/data/types";
 import {
@@ -34,7 +35,7 @@ import {
 } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/utils";
 
-type AdminTab = "users" | "health" | "audit" | "trash" | "settings";
+type AdminTab = "users" | "audit" | "trash" | "import" | "settings";
 
 function AdminContent() {
   const searchParams = useSearchParams();
@@ -44,9 +45,12 @@ function AdminContent() {
     currentUser,
     profiles,
     settings,
+    pages,
     deletedPages,
     deletedPins,
     auditLogs,
+    auditLogsTotalCount,
+    loadMoreAuditLogs,
     approveUser,
     changeUserRole,
     setUserStatus,
@@ -64,6 +68,7 @@ function AdminContent() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [auditFilter, setAuditFilter] = useState<AuditEntityType | "all">("all");
+  const [loadingMoreLogs, setLoadingMoreLogs] = useState(false);
   const [roleChoices, setRoleChoices] = useState<Record<string, UserRole>>({});
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [pendingDeleteUser, setPendingDeleteUser] =
@@ -91,6 +96,21 @@ function AdminContent() {
     if (auditFilter === "all") return auditLogs;
     return auditLogs.filter((l) => l.entity_type === auditFilter);
   }, [auditFilter, auditLogs]);
+
+  const pagesById = useMemo(
+    () => new Map(pages.map((p) => [p.id, p])),
+    [pages]
+  );
+
+  const pagesByLowerTitle = useMemo(
+    () => new Map(pages.map((p) => [p.title.toLowerCase(), p])),
+    [pages]
+  );
+
+  const deletedPagesById = useMemo(
+    () => new Map(deletedPages.map((p) => [p.id, p])),
+    [deletedPages]
+  );
 
   const ACTION_LABELS: Record<string, string> = {
     "page.created": "Página criada",
@@ -264,18 +284,6 @@ function AdminContent() {
         </button>
 
         <button
-          onClick={() => setActiveTab("health")}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
-            activeTab === "health"
-              ? "bg-[var(--accent-soft)] text-amber-400"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-          }`}
-        >
-          <Activity className="h-3.5 w-3.5" />
-          Saúde da Wiki
-        </button>
-
-        <button
           onClick={() => setActiveTab("audit")}
           className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
             activeTab === "audit"
@@ -284,7 +292,7 @@ function AdminContent() {
           }`}
         >
           <History className="h-3.5 w-3.5" />
-          Log de Auditoria ({auditLogs.length})
+          Log de Auditoria ({auditLogsTotalCount})
         </button>
 
         <button
@@ -298,6 +306,20 @@ function AdminContent() {
           <Trash2 className="h-3.5 w-3.5" />
           Lixeira ({deletedPages.length + deletedPins.length})
         </button>
+
+        {isAdminUser && (
+          <button
+            onClick={() => setActiveTab("import")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+              activeTab === "import"
+                ? "bg-[var(--accent-soft)] text-amber-400"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Importar Obsidian
+          </button>
+        )}
 
         {canSettings && (
           <button
@@ -563,15 +585,19 @@ function AdminContent() {
         </div>
       )}
 
-      {/* Aba Saúde da Wiki */}
-      {activeTab === "health" && <WikiHealthPanel />}
+      {/* Aba Importar Obsidian (exclusiva de Administradores) */}
+      {activeTab === "import" && isAdminUser && (
+        <ObsidianImportPanel embedded />
+      )}
 
       {/* Aba Auditoria */}
       {activeTab === "audit" && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-[var(--text-muted)]">
-              Exibindo {filteredAuditLogs.length} registros
+              {auditFilter === "all"
+                ? `Exibindo ${filteredAuditLogs.length} de ${auditLogsTotalCount} registros`
+                : `Exibindo ${filteredAuditLogs.length} registros filtrados (${auditLogs.length} de ${auditLogsTotalCount} carregados)`}
             </span>
             <select
               value={auditFilter}
@@ -618,8 +644,30 @@ function AdminContent() {
               <tbody className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {filteredAuditLogs.map((log) => {
                   const actor = log.actor_id ? profilesById.get(log.actor_id) : null;
+                  const metaTitle =
+                    typeof log.metadata?.title === "string"
+                      ? log.metadata.title
+                      : null;
+                  const linkedPage =
+                    log.entity_type === "page"
+                      ? (log.entity_id ? pagesById.get(log.entity_id) : undefined) ??
+                        (metaTitle
+                          ? pagesByLowerTitle.get(metaTitle.toLowerCase())
+                          : undefined)
+                      : undefined;
+                  const isInTrash =
+                    log.entity_type === "page" &&
+                    !linkedPage &&
+                    Boolean(log.entity_id && deletedPagesById.has(log.entity_id));
+                  const isMapEntity =
+                    log.entity_type === "pin" || log.entity_type === "map";
+                  const showHistoryLink =
+                    Boolean(linkedPage) &&
+                    (log.action === "page.updated" ||
+                      log.action === "page.reverted");
+
                   return (
-                    <tr key={log.id}>
+                    <tr key={log.id} className="hover:bg-[var(--bg-hover)]/40">
                       <td className="whitespace-nowrap px-4 py-2.5 text-[var(--text-muted)]">
                         {formatDateTime(log.created_at)}
                       </td>
@@ -632,7 +680,48 @@ function AdminContent() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-[var(--text-secondary)]">
-                        {formatMetadata(log.metadata)}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {linkedPage ? (
+                            <>
+                              <Link
+                                href={`/wiki/${linkedPage.slug}`}
+                                className="inline-flex items-center gap-1 font-semibold text-amber-400 hover:text-amber-300 hover:underline"
+                                title={`Abrir página "${linkedPage.title}"`}
+                              >
+                                <span>{formatMetadata(log.metadata)}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                              </Link>
+                              {showHistoryLink && (
+                                <Link
+                                  href={`/wiki/${linkedPage.slug}/history`}
+                                  className="rounded border px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] transition hover:border-amber-500/40 hover:text-amber-400"
+                                  style={{ borderColor: "var(--border-subtle)" }}
+                                  title="Ver histórico de revisões"
+                                >
+                                  Histórico
+                                </Link>
+                              )}
+                            </>
+                          ) : isMapEntity ? (
+                            <Link
+                              href="/map"
+                              className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 hover:underline"
+                              title="Abrir no Mapa"
+                            >
+                              <span>{formatMetadata(log.metadata)}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                            </Link>
+                          ) : (
+                            <>
+                              <span>{formatMetadata(log.metadata)}</span>
+                              {isInTrash && (
+                                <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-400">
+                                  na lixeira
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -640,6 +729,34 @@ function AdminContent() {
               </tbody>
             </table>
           </div>
+
+          {auditLogs.length < auditLogsTotalCount && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingMoreLogs}
+                onClick={async () => {
+                  setLoadingMoreLogs(true);
+                  try {
+                    await loadMoreAuditLogs();
+                  } finally {
+                    setLoadingMoreLogs(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:bg-[var(--bg-hover)] hover:text-amber-400 disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                }}
+              >
+                {loadingMoreLogs
+                  ? "Carregando..."
+                  : `Carregar mais registros (${
+                      auditLogsTotalCount - auditLogs.length
+                    } restantes)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

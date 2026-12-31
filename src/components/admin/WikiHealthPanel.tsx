@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
+  Download,
   Edit3,
   FilePlus2,
   FileWarning,
@@ -18,6 +19,8 @@ import {
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
 import { getCategoryBadgeStyle } from "@/lib/data/infobox-templates";
+import { slugify } from "@/lib/markdown/wikilinks";
+import { buildWorldContextMarkdown } from "@/lib/wiki/wiki-context-export";
 import {
   buildWikiHealthReport,
   formatBytesCompact,
@@ -70,7 +73,23 @@ function getScoreVisual(score: number): {
 }
 
 export function WikiHealthPanel() {
-  const { pages, links, pins, categories, getCategory } = useWiki();
+  const { settings, pages, links, pins, categories, getCategory } = useWiki();
+
+  const handleExportContext = () => {
+    const markdown = buildWorldContextMarkdown({
+      settings,
+      pages,
+      links,
+      categories,
+    });
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${slugify(settings.world_name || "wiki")}-contexto.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const [section, setSection] = useState<HealthSection>("broken");
   const [codexdleCatFilter, setCodexdleCatFilter] = useState<
@@ -178,11 +197,24 @@ export function WikiHealthPanel() {
             </p>
           </div>
 
-          <div className="flex items-baseline gap-2">
-            <span className={`font-display text-3xl font-bold ${scoreStyle.textClass}`}>
-              {report.healthScore}%
-            </span>
-            <span className="text-xs text-[var(--text-muted)]">/ 100</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleExportContext}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:bg-[var(--bg-hover)] hover:text-amber-400"
+              style={{ borderColor: "var(--border-subtle)" }}
+              title="Baixar arquivo Markdown com o contexto das páginas públicas da wiki"
+            >
+              <Download className="h-3.5 w-3.5 text-amber-500" />
+              Exportar Contexto
+            </button>
+
+            <div className="flex items-baseline gap-2">
+              <span className={`font-display text-3xl font-bold ${scoreStyle.textClass}`}>
+                {report.healthScore}%
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">/ 100</span>
+            </div>
           </div>
         </div>
 

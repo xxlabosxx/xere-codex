@@ -61,6 +61,8 @@ export interface WikiContextValue {
   pins: MapPin[];
   deletedPins: MapPin[];
   auditLogs: AuditLog[];
+  auditLogsTotalCount: number;
+  loadMoreAuditLogs: () => Promise<void>;
   refresh: () => Promise<void>;
   // Auth / Demo Persona
   switchDemoUser: (userId: string | null) => void;
@@ -154,6 +156,7 @@ interface WorkspaceStateSnapshot {
   pins: MapPin[];
   deletedPins: MapPin[];
   auditLogs: AuditLog[];
+  auditLogsTotalCount: number;
 }
 
 function loadWorkspaceCache(): WorkspaceStateSnapshot | null {
@@ -178,6 +181,12 @@ function loadWorkspaceCache(): WorkspaceStateSnapshot | null {
       pins: Array.isArray(parsed.pins) ? parsed.pins : [],
       deletedPins: Array.isArray(parsed.deletedPins) ? parsed.deletedPins : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      auditLogsTotalCount:
+        typeof parsed.auditLogsTotalCount === "number"
+          ? parsed.auditLogsTotalCount
+          : Array.isArray(parsed.auditLogs)
+            ? parsed.auditLogs.length
+            : 0,
     };
   } catch {
     return null;
@@ -228,6 +237,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     pins: [],
     deletedPins: [],
     auditLogs: [],
+    auditLogsTotalCount: 0,
   });
 
   const refresh = useCallback(async (background = false) => {
@@ -256,6 +266,7 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
         pins: ws.pins,
         deletedPins: ws.deletedPins,
         auditLogs: ws.auditLogs,
+        auditLogsTotalCount: ws.auditLogsTotalCount,
       };
       setSbData(nextSnapshot);
       if (ws.currentUser) {
@@ -367,6 +378,32 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
   const pins = supabaseEnabled ? sbData.pins : demoSnapshot.visiblePins;
   const deletedPins = supabaseEnabled ? sbData.deletedPins : demoSnapshot.deletedPins;
   const auditLogs = supabaseEnabled ? sbData.auditLogs : demoState.auditLogs;
+  const auditLogsTotalCount = supabaseEnabled
+    ? Math.max(sbData.auditLogsTotalCount, sbData.auditLogs.length)
+    : demoState.auditLogs.length;
+
+  const loadMoreAuditLogs = useCallback(async () => {
+    if (!supabaseEnabled) return;
+    const { logs, totalCount } = await supabaseRepository.fetchMoreAuditLogs(
+      sbData.auditLogs.length,
+      150
+    );
+    setSbData((prev) => {
+      const seen = new Set(prev.auditLogs.map((l) => l.id));
+      const merged = [...prev.auditLogs];
+      for (const item of logs) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      return {
+        ...prev,
+        auditLogs: merged,
+        auditLogsTotalCount: Math.max(totalCount, merged.length),
+      };
+    });
+  }, [sbData.auditLogs.length, supabaseEnabled]);
 
   const switchDemoUser = useCallback(
     (userId: string | null) => {
@@ -1064,6 +1101,8 @@ export function WikiProvider({ children }: { children: React.ReactNode }) {
     pins,
     deletedPins,
     auditLogs,
+    auditLogsTotalCount,
+    loadMoreAuditLogs,
     refresh,
     switchDemoUser,
     resetDemo,

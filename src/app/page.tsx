@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   BookOpen,
   Clock,
   Edit3,
@@ -13,7 +14,6 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import { useWiki } from "@/components/providers/WikiProvider";
@@ -27,7 +27,6 @@ import { formatDateTime } from "@/lib/utils";
 import {
   canDeleteCategory,
   canManageCategories,
-  isStaff,
 } from "@/lib/permissions";
 import { WikilinkText } from "@/components/wiki/WikilinkText";
 import {
@@ -54,7 +53,6 @@ export default function HomePage() {
   const [editingCategory, setEditingCategory] = useState<WikiCategory | null>(null);
   const [deletingCategory, setDeletingCategory] = useState<WikiCategory | null>(null);
 
-  const staff = isStaff(currentUser);
   const allowManageCategories = canManageCategories(currentUser);
   const allowDeleteCategory = canDeleteCategory(currentUser);
 
@@ -152,16 +150,14 @@ export default function HomePage() {
               <Network className="h-4 w-4 text-sky-400" />
               Grafo ({links.length})
             </Link>
-            {staff && (
-              <Link
-                href="/import"
-                className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
-                style={{ borderColor: "var(--border-subtle)" }}
-              >
-                <Upload className="h-4 w-4 text-purple-400" />
-                Importar Obsidian
-              </Link>
-            )}
+            <Link
+              href="/health"
+              className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              <Activity className="h-4 w-4 text-emerald-400" />
+              Saúde da Wiki
+            </Link>
           </div>
         </div>
       </section>
