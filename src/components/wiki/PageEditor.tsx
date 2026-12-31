@@ -158,7 +158,7 @@ export function PageEditor({
     existingPage?.folder_path ?? normalizeFolderPath(initialFolder)
   );
   const [category, setCategory] = useState<PageCategory>(
-    existingPage?.category ?? categories[0]?.id ?? UNCATEGORIZED_ID
+    existingPage?.category ?? ""
   );
   const [newCategoryModalOpen, setNewCategoryModalOpen] = useState(false);
   const [summary, setSummary] = useState(existingPage?.summary ?? "");
@@ -298,7 +298,7 @@ export function PageEditor({
     setFolderPath(
       existingPage?.folder_path ?? normalizeFolderPath(initialFolder)
     );
-    setCategory(existingPage?.category ?? categories[0]?.id ?? UNCATEGORIZED_ID);
+    setCategory(existingPage?.category ?? "");
     setSummary(existingPage?.summary ?? "");
     setCoverImageUrl(existingPage?.cover_image_url ?? "");
     setTagsRaw((existingPage?.tags ?? []).join(", "));
@@ -812,6 +812,10 @@ export function PageEditor({
       setError("O título da página é obrigatório.");
       return;
     }
+    if (!category.trim()) {
+      setError("Selecione uma categoria antes de salvar a página.");
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -949,7 +953,7 @@ export function PageEditor({
         <div>
           <div className="mb-1 flex items-center justify-between">
             <label className="block text-xs font-semibold text-[var(--text-muted)]">
-              Categoria / Infobox
+              Categoria / Infobox *
             </label>
             {allowCreateCategory && (
               <button
@@ -965,17 +969,24 @@ export function PageEditor({
           </div>
           <select
             value={
-              categories.some((c) => c.id === category)
-                ? category
-                : UNCATEGORIZED_ID
+              category === ""
+                ? ""
+                : categories.some((c) => c.id === category)
+                  ? category
+                  : UNCATEGORIZED_ID
             }
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              if (error && e.target.value) setError(null);
+            }}
             className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-amber-500"
             style={{
               backgroundColor: "var(--bg-canvas)",
-              borderColor: "var(--border-subtle)",
+              borderColor:
+                !category && error ? "rgb(244 63 94)" : "var(--border-subtle)",
             }}
           >
+            <option value="">Selecione uma categoria...</option>
             {categories.map((cat) => (
               <option key={cat.id} value={cat.id}>
                 {cat.label}
@@ -1386,10 +1397,16 @@ export function PageEditor({
             }}
           >
             <h2 className="font-display mb-1 text-base font-bold">
-              Infobox ({categoryMeta.label})
+              Infobox ({category ? categoryMeta.label : "Selecione uma categoria"})
             </h2>
             <p className="mb-3 text-[11px] text-[var(--text-muted)]">
-              Use <code className="text-amber-400">[[página]]</code> para citar links clicáveis.
+              {category ? (
+                <>
+                  Use <code className="text-amber-400">[[página]]</code> para citar links clicáveis.
+                </>
+              ) : (
+                "Escolha uma categoria acima para exibir os campos da Infobox."
+              )}
             </p>
             <div className="space-y-3">
               {categoryMeta.fields.map((field) => {
